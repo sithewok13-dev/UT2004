@@ -157,6 +157,21 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	// Tilt aiming is the overlay's GYRO (off by default), not the pad's.
 	if( !PadGyroOff )
 	{
+		// The weapon bar along the bottom is off at first: the weapon wheel and NEXT/PREV WPN pick
+		// weapons. Once only, so the HUD settings can bring it back.
+		UBOOL Defaulted = 0;
+		GConfig->GetBool( TEXT("IOS"), TEXT("HudDefaults"), Defaulted, TEXT("User") );
+		if( !Defaulted )
+		{
+			GConfig->SetBool( TEXT("IOS"), TEXT("HudDefaults"), 1, TEXT("User") );
+			GConfig->SetBool( TEXT("Engine.HUD"), TEXT("bShowWeaponBar"), 0, TEXT("User") );
+			// HUD classes loaded already copied the setting into their defaults.
+			for( TObjectIterator<UClass> It; It; ++It )
+				if( It->IsChildOf( AHUD::StaticClass() ) )
+					((AHUD*)It->GetDefaultObject())->bShowWeaponBar = 0;
+			if( Actor && Actor->myHUD )
+				Actor->myHUD->bShowWeaponBar = 0;
+		}
 		PadGyroOff = 1;
 		Client->PadGyro = 0;
 		Client->EnableGyro();

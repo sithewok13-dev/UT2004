@@ -13,6 +13,9 @@ Revision history:
 #include "SDLLaunchContent.h"
 #endif
 #include "SDLLaunchPrivate.h"
+#if __IOS__
+extern "C" int IOSTouch_MaxFps(void);
+#endif
 
 #if __STATIC_LINK
 #include "SDLDrv.h"
@@ -490,6 +493,12 @@ inline void	CMainLoop::RunLoop(void)
 		SDL_Window* Window = SDL_GL_GetCurrentWindow();
 		if( Window && (SDL_GetWindowFlags( Window ) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) )
 			MaxTickRate = MaxTickRate > 0.f ? Min( MaxTickRate, 30.f ) : 30.f;
+#if __IOS__
+		// The touch tray's FPS (60 or 120): a ProMotion screen would otherwise take 120 frames a second.
+		FLOAT TrayFps = (FLOAT)IOSTouch_MaxFps();
+		if( TrayFps > 0.f )
+			MaxTickRate = MaxTickRate > 0.f ? Min( MaxTickRate, TrayFps ) : TrayFps;
+#endif
 		if( MaxTickRate>0.0 )
 		{
 			// Sleep alone wakes up to a millisecond late.

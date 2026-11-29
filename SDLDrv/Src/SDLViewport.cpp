@@ -311,7 +311,9 @@ FLOAT USDLViewport::GUIFontScale()
 	SDL_Window* Window = GetOuterUSDLClient()->Window;
 	if( !Window || !SDL_HasScreenKeyboardSupport() )
 		return 1.f;
-	FLOAT Points = SizeX / Max( SDL_GetDisplayContentScale( SDL_GetDisplayForWindow( Window ) ), 1.f );
+	// Android tells the density as the display's content scale, iOS as the window's pixel density (3 on a phone).
+	FLOAT Density = Max( SDL_GetDisplayContentScale( SDL_GetDisplayForWindow( Window ) ), SDL_GetWindowPixelDensity( Window ) );
+	FLOAT Points = SizeX / Max( Density, 1.f );
 	return Clamp( 2000.f / Points, 1.f, 2.5f );
 }
 

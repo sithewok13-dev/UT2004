@@ -8,6 +8,9 @@
 
 #include "EnginePrivate.h"
 #include "UnRenderPrivate.h"
+#if __IOS__
+extern "C" void IOSTouch_GetHudFrame(float afFrame[4]);
+#endif
 extern int QueueScreenShot; // sjs label hack
 //
 //	FSceneNode::FSceneNode
@@ -1694,8 +1697,30 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 		GUglyHackFlags |= 1;
 		clock(GStats.DWORDStats(GEngineStats.STATS_Game_HUDPostRender));
 
+#if __IOS__
+		// The HUD lays itself out in the screen less its rounded corners and the notch or island.
+		UCanvas* C = Viewport->Canvas;
+		FLOAT SavedOrgX = C->OrgX, SavedOrgY = C->OrgY, SavedClipX = C->ClipX, SavedClipY = C->ClipY;
+		INT SavedSizeX = C->SizeX, SavedSizeY = C->SizeY;
+		FLOAT Frame[4];
+		IOSTouch_GetHudFrame( Frame );
+		C->OrgX = appFloor( Frame[0] * SavedSizeX );
+		C->OrgY = appFloor( Frame[1] * SavedSizeY );
+		C->ClipX = appFloor( Frame[2] * SavedSizeX ) - C->OrgX;
+		C->ClipY = appFloor( Frame[3] * SavedSizeY ) - C->OrgY;
+		C->SizeX = appFloor( C->ClipX );
+		C->SizeY = appFloor( C->ClipY );
+#endif
 		if ( Viewport->Actor->myHUD )
 			Viewport->Actor->myHUD->eventPostRender(Viewport->Canvas);
+#if __IOS__
+		C->OrgX = SavedOrgX;
+		C->OrgY = SavedOrgY;
+		C->ClipX = SavedClipX;
+		C->ClipY = SavedClipY;
+		C->SizeX = SavedSizeX;
+		C->SizeY = SavedSizeY;
+#endif
 
         if ( Viewport->Canvas->pCanvasUtil ) 
             Viewport->Canvas->pCanvasUtil->Flush();
