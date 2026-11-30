@@ -18,7 +18,8 @@
 	  JUMP: Jump; its other button (IOSTOUCH_USE): CROUCH; MAP's tap
 	  (IOSTOUCH_REQ_MAP): USE.
 	UT2004's own, shown from the tray: DODGE (the stick tapped twice, as a
-	dodge is), TAUNT (a voice taunt; held or slid, the taunt wheel of moves),
+	dodge is), TAUNT (a move at random; held or slid, the taunt wheel of moves),
+	VOICE (a voice taunt at random; held or slid, the voice wheel, in pages),
 	and CHEAT (held: god mode and Loaded; tapped: the cheat menu).
 =============================================================================*/
 
@@ -463,26 +464,89 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	unguard;
 }
 
-// A random voice taunt from the player's voice pack (UnrealGame.TeamVoicePack's numTaunts,
-// MatureTaunt), skipping the mature ones when the player asked for no mature language.
-static void SayVoiceTaunt( USDLViewport* Viewport, APlayerController* PC )
+// The player's voice pack's taunts (UnrealGame.TeamVoicePack's numTaunts, TauntAbbrev or
+// TauntString, MatureTaunt), the mature ones left out when the player asked for no mature
+// language: their Speech TAUNT numbers, in order.
+static INT VoiceTaunts( APlayerController* PC, INT* Numbers, INT Max, UObject** Pack = NULL )
 {
 	APlayerReplicationInfo* PRI = PC ? PC->PlayerReplicationInfo : NULL;
 	UClass* Voice = PRI ? PRI->VoiceType : NULL;
 	UObject* Default = Voice ? Voice->GetDefaultObject() : NULL;
 	UIntProperty* Num = Default ? FindField<UIntProperty>( Voice, TEXT("numTaunts") ) : NULL;
+	if( Pack )
+		*Pack = Default;
 	if( !Num )
-		return;
+		return 0;
 	INT Count = *(INT*)((BYTE*)Default + Num->Offset);
 	UByteProperty* Mature = FindField<UByteProperty>( Voice, TEXT("MatureTaunt") );
 	UBoolProperty* NoMature = FindField<UBoolProperty>( PC->GetClass(), TEXT("bNoMatureLanguage") );
 	UBOOL Clean = NoMature && (*(BITFIELD*)((BYTE*)PC + NoMature->Offset) & NoMature->BitMask);
-	INT Choices[64], Found = 0;
-	for( INT i=0; i<Count && Found<64; i++ )
+	INT Found = 0;
+	for( INT i=0; i<Count && Found<Max; i++ )
 		if( !(Clean && Mature && i < Mature->ArrayDim && *((BYTE*)Default + Mature->Offset + i)) )
-			Choices[Found++] = i;
+			Numbers[Found++] = i;
+	return Found;
+}
+
+// A voice taunt's words: its short form, or the whole line.
+static FString VoiceLine( UObject* Pack, INT Number )
+{
+	for( INT Pass=0; Pass<2; Pass++ )
+	{
+		UStrProperty* P = FindField<UStrProperty>( Pack->GetClass(), Pass ? TEXT("TauntString") : TEXT("TauntAbbrev") );
+		if( P && Number < P->ArrayDim )
+		{
+			const FString& S = *(FString*)((BYTE*)Pack + P->Offset + Number * P->ElementSize);
+			if( S.Len() )
+				return S;
+		}
+	}
+	return FString::Printf( TEXT("Taunt %i"), Number + 1 );
+}
+
+// The voice wheel: a page of the voice taunts (VOICE_PAGE a page); GVoiceNumbers says each
+// slice's Speech TAUNT number.
+#define VOICE_PAGE 12
+static INT GVoiceNumbers[IOSTOUCH_WPN_MAX];
+
+static void ListVoices( APlayerController* PC, UBOOL Play, IOSTouchWeapons& L, INT& Pages )
+{
+	appMemzero( &L, sizeof(L) );
+	L.iWanted = -1;
+	L.bInfiniteAmmo = 1;
+	Pages = 1;
+	INT All[64];
+	UObject* Pack = NULL;
+	INT Count = PC && PC->Pawn ? VoiceTaunts( PC, All, ARRAY_COUNT(All), &Pack ) : 0;
+	if( !Count )
+		return;
+	Pages = (Count + VOICE_PAGE - 1) / VOICE_PAGE;
+	INT Page = Clamp( IOSTouch_VoicePage(), 0, Pages - 1 ), First = Page * VOICE_PAGE;
+	INT Here = Min( VOICE_PAGE, Count - First );
+	for( INT i=0; i<Here; i++ )
+	{
+		GVoiceNumbers[i] = All[First + i];
+		strncpy( L.astrName[i], appToAnsi( *VoiceLine( Pack, All[First + i] ) ), IOSTOUCH_WPN_NAME - 1 );
+		L.astrName[i][IOSTOUCH_WPN_NAME - 1] = 0;
+		L.aiColour[i] = (i & 1) ? IOSTOUCH_WCOL_ELECTRICITY : IOSTOUCH_WCOL_SNIPER;
+		L.aiAmmo[i] = -1;
+		L.ulOwned |= 1u << i;
+		L.ulReady |= 1u << i;
+	}
+	L.ctWeapons = Here;
+	L.bValid = Here > 0;
+	L.bCanSelect = Play && Here > 0;
+	DWORD Hash = ((DWORD)(PTRINT)Pack * 2654435761u) ^ ((DWORD)Page * 40503u) ^ (DWORD)Count;
+	L.uList = Hash ? Hash : 1;
+}
+
+// A random voice taunt.
+static void SayVoiceTaunt( USDLViewport* Viewport, APlayerController* PC )
+{
+	INT All[64];
+	INT Found = VoiceTaunts( PC, All, ARRAY_COUNT(All) );
 	if( Found )
-		Viewport->Exec( *FString::Printf( TEXT("SPEECH TAUNT %i"), Choices[appRand() % Found] ), *GLog );
+		Viewport->Exec( *FString::Printf( TEXT("SPEECH TAUNT %i"), All[appRand() % Found] ), *GLog );
 }
 
 /*-----------------------------------------------------------------------------
@@ -724,9 +788,12 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	}
 	Hud.uCheatSwitches = CheatSwitches( PC );
 
-	IOSTouchWeapons Taunts;
+	IOSTouchWeapons Taunts, Voices;
 	ListTaunts( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Mode == IOSTOUCH_GAMEPLAY, Taunts );
 	IOSTouch_SetTaunts( &Taunts );
+	INT VoicePages;
+	ListVoices( Mode == IOSTOUCH_GAMEPLAY ? PC : NULL, Mode == IOSTOUCH_GAMEPLAY, Voices, VoicePages );
+	IOSTouch_SetVoices( &Voices, VoicePages );
 
 	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, GIOSPresents );
 	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY );
@@ -845,14 +912,20 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		WasNext = Next;
 		WasPrev = Prev;
 
-		// TAUNT tapped: a voice taunt; the taunt wheel's pick: that move.
-		static UBOOL WasTaunt = 0;
-		UBOOL TauntTap = (In.ulButtons & IOSTOUCH_TAUNT) != 0;
-		if( TauntTap && !WasTaunt )
+		// TAUNT tapped: a taunt move at random; VOICE tapped: a voice taunt at random; the wheels'
+		// picks: that move, that line.
+		static UBOOL WasTaunt = 0, WasVoice = 0;
+		UBOOL TauntTap = (In.ulButtons & IOSTOUCH_TAUNT) != 0, VoiceTap = (In.ulButtons & IOSTOUCH_VOICE) != 0;
+		if( TauntTap && !WasTaunt && Taunts.ctWeapons > 0 )
+			Exec( *FString::Printf( TEXT("TAUNT %s"), *GTauntAnims[appRand() % Taunts.ctWeapons] ), *GLog );
+		if( VoiceTap && !WasVoice )
 			SayVoiceTaunt( this, PC );
 		WasTaunt = TauntTap;
+		WasVoice = VoiceTap;
 		if( In.iTaunt >= 0 && In.iTaunt < Taunts.ctWeapons )
 			Exec( *FString::Printf( TEXT("TAUNT %s"), *GTauntAnims[In.iTaunt] ), *GLog );
+		if( In.iVoice >= 0 && In.iVoice < Voices.ctWeapons )
+			Exec( *FString::Printf( TEXT("SPEECH TAUNT %i"), GVoiceNumbers[In.iVoice] ), *GLog );
 
 		if( In.iSelectWeapon >= 0 && In.iSelectWeapon < Weapons.ctWeapons && In.iSelectWeapon != LastPick && GWheelClasses[In.iSelectWeapon] )
 			Exec( *FString::Printf( TEXT("GETWEAPON %s"), GWheelClasses[In.iSelectWeapon]->GetPathName() ), *GLog );

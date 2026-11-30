@@ -105,8 +105,9 @@ enum {
   IOSTOUCH_NEXTWEAPON = 1 << 4,
   IOSTOUCH_PREVWEAPON = 1 << 5,
   IOSTOUCH_DODGE      = 1 << 6, /* (UT2004) DODGE: a dodge the way the stick points */
-  IOSTOUCH_TAUNT      = 1 << 7, /* (UT2004) TAUNT tapped: a voice taunt */
-  IOSTOUCH_NUMBUTTONS = 8
+  IOSTOUCH_TAUNT      = 1 << 7, /* (UT2004) TAUNT tapped: a taunt move at random */
+  IOSTOUCH_VOICE      = 1 << 8, /* (UT2004) VOICE tapped: a voice taunt at random */
+  IOSTOUCH_NUMBUTTONS = 9
 };
 typedef struct IOSTouchInput {
   float fMoveX;           /* move stick: -1..1, right is + */
@@ -117,6 +118,7 @@ typedef struct IOSTouchInput {
                              reported for two reads, then -1 for at least one, never in a read with
                              NEXT/PREV or the read after one */
   int iTaunt;             /* (UT2004) -1 none, else the taunt wheel's pick (an index into IOSTouch_SetTaunts' list) */
+  int iVoice;             /* (UT2004) -1 none, else the voice wheel's pick (an index into IOSTouch_SetVoices' list) */
 } IOSTouchInput;
 
 /* The weapon wheel: what the player has, as the game tells it every frame
@@ -219,6 +221,12 @@ void IOSTouch_SetWeapons(const IOSTouchWeapons *pw);
    Its icons are asked for as the weapons' are, as bits IOSTOUCH_WPN_MAX and
    up of IOSTouch_WantedIcons (IOSTouch_SetWeaponIcon with the same number). */
 void IOSTouch_SetTaunts(const IOSTouchWeapons *pt);
+/* (UT2004) The voice wheel's list (VOICE held or slid: the character's voice
+   taunts, a page of them; their names, no pictures), every frame, and how
+   many pages there are: a tap in the wheel's middle goes to the next page
+   (IOSTouch_VoicePage, which the game makes the list of) */
+void IOSTouch_SetVoices(const IOSTouchWeapons *pv, int ctPages);
+int IOSTouch_VoicePage(void);
 /* Whether the weapon wheel (or the cheat's list of levels) is open in a
    level being played: the game holds still (as under the menu: game sounds
    pause, the music plays on, no "Paused") */

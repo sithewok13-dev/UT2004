@@ -263,7 +263,7 @@ enum {
   BTN_FIRE, BTN_CROUCH, BTN_USE, BTN_JUMP,
   BTN_DODGE,
   BTN_NEXTWPN, BTN_PREVWPN, BTN_MAP,
-  BTN_TAUNT,
+  BTN_TAUNT, BTN_VOICE,
   BTN_CHEAT,
   BTN_CAMERA,
   BTN_QUICKSAVE, BTN_QUICKLOAD, BTN_MENU,
@@ -287,6 +287,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_PREVWPN]   = { "PREV\nWPN",   KIND_WHEEL,    IOSTOUCH_PREVWEAPON,    22.0, 0, SHOW_PLAY },
   [BTN_MAP]       = { "USE",         KIND_TAP,      IOSTOUCH_REQ_MAP,       22.0, 0, SHOW_PLAY },
   [BTN_TAUNT]     = { "TAUNT",       KIND_WHEEL,    IOSTOUCH_TAUNT,         22.0, 0, SHOW_PLAY },
+  [BTN_VOICE]     = { "VOICE",       KIND_WHEEL,    IOSTOUCH_VOICE,         22.0, 0, SHOW_PLAY },
   [BTN_CHEAT]     = { "",            KIND_CHEAT,    0,                      22.0, 0, SHOW_PLAY },
   [BTN_CAMERA]    = { "",            KIND_CAMERA,   0,                      22.0, 0, SHOW_PLAY },
   [BTN_QUICKSAVE] = { "SAVE",        KIND_HOLDSAVE, IOSTOUCH_REQ_QUICKSAVE, 22.0, 0, SHOW_PLAY },
@@ -940,6 +941,9 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   // (UT2004) TAUNT left of CAMERA as far as CHEAT is right of it: the top row's middle in balance
   _aButtons[BTN_TAUNT].x = _aButtons[BTN_CAMERA].x - (_aButtons[BTN_CHEAT].x - _aButtons[BTN_CAMERA].x);
   _aButtons[BTN_TAUNT].y = top + 26;
+  // (UT2004) VOICE half way between USE and TAUNT
+  _aButtons[BTN_VOICE].x = round((_aButtons[BTN_MAP].x + _aButtons[BTN_TAUNT].x) * 0.5);
+  _aButtons[BTN_VOICE].y = top + 26;
 
   // MENU's tray: a row just under the corner, the keyboard right below MENU
   // (a held thumb slides straight down onto it), then the rest to the left,
@@ -1386,7 +1390,7 @@ static int IOSTouch_IsShown(int button)
   if (button == BTN_QUICKSAVE || button == BTN_QUICKLOAD) return !_hud.bNoSaves;
   if (button == BTN_CHEAT) return _bShowCheat;
   if (button == BTN_DODGE) return _bShowDodge && _hud.bValid;
-  if (button == BTN_TAUNT) return _bShowTaunt;
+  if (button == BTN_TAUNT || button == BTN_VOICE) return _bShowTaunt; // (the tray's TAUNT shows both)
   if (button == BTN_TRAYLEVEL) return _bTrayOpen && IOSTouch_LevelPickShows();
   if (button == BTN_TRAYNOCLIP) return _bTrayOpen && IOSTouch_CheatTrayShows();
   if (button == BTN_TRAYGAMES) return _bTrayOpen && _hud.bGames;
@@ -1666,7 +1670,7 @@ static void IOSTouch_UseTrayButton(int button)
     int *pb = (kind == KIND_DODGESWITCH) ? &_bShowDodge : &_bShowTaunt;
     *pb = !*pb;
     if (kind == KIND_DODGESWITCH) IOSTouch_Message(*pb ? "DODGE: tap it to dodge the way the stick points" : "DODGE hidden");
-    else IOSTouch_Message(*pb ? "TAUNT: tap for a voice taunt, hold or slide for the moves" : "TAUNT hidden");
+    else IOSTouch_Message(*pb ? "TAUNT and VOICE: tap for one at random, hold or slide for the wheel" : "TAUNT and VOICE hidden");
   }
   else if (kind == KIND_CHEATSWITCH) {
     IOSTouch_UseCheatSwitch();
@@ -2014,22 +2018,28 @@ enum { WSTATE_READY = 0, WSTATE_NOAMMO, WSTATE_NOTFOUND };
 // it shows (its uList); the NEXT/PREV hold rings; what was pointed at last
 // and the haptic ticks the view still has to give (one each time the thumb
 // moves onto another slice or the gap)
-static IOSTouchWeapons _wpnList, _tauntList; // (UT2004) the weapons' list and the taunts'
+static IOSTouchWeapons _wpnList, _tauntList, _voiceList; // (UT2004) the weapons' list, the taunts' and the voice taunts'
+static int _iVoicePage = 0, _ctVoicePages = 1;
 static IOSTouchWeapons *_pWheelList = &_wpnList; // the one the wheel shows (or would, opened now)
 #define _wpn (*_pWheelList)
-static int _iTauntPick = -1; // (UT2004) the taunt wheel's pick, for IOSTouch_ReadInput
+static int _iTauntPick = -1, _iVoicePick = -1; // (UT2004) the taunt and voice wheels' picks, for IOSTouch_ReadInput
 static int _bWheelOpen = 0, _bWheelTapMode = 0, _iWheelButton = BTN_NEXTWPN, _iWheelMap = 0;
-static float _afWheelRing[3] = { 0.0f, 0.0f, 0.0f }; // NEXT WPN's, PREV WPN's, (UT2004) TAUNT's
+static float _afWheelRing[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; // NEXT WPN's, PREV WPN's, (UT2004) TAUNT's, VOICE's
 
 // (UT2004) Which ring a wheel button's hold fills, and the list it would open
 static int IOSTouch_WheelRingOf(int button)
 {
-  return button == BTN_PREVWPN ? 1 : button == BTN_TAUNT ? 2 : 0;
+  return button == BTN_PREVWPN ? 1 : button == BTN_TAUNT ? 2 : button == BTN_VOICE ? 3 : 0;
+}
+
+static IOSTouchWeapons *IOSTouch_ListOf(int button)
+{
+  return button == BTN_TAUNT ? &_tauntList : button == BTN_VOICE ? &_voiceList : &_wpnList;
 }
 
 static void IOSTouch_WheelListFor(int button)
 {
-  if (!_bWheelOpen) _pWheelList = (button == BTN_TAUNT) ? &_tauntList : &_wpnList;
+  if (!_bWheelOpen) _pWheelList = IOSTouch_ListOf(button);
 }
 static int _iWheelHot = -1;
 static int _ctWheelTicks = 0;
@@ -2273,10 +2283,10 @@ static void IOSTouch_WheelOpen(IOSTouchSlot *s, int bHeld)
     if (o != s) o->role = ROLE_IGNORED;
   }
   _fSaveRing = _fLoadRing = _fMenuRing = 0.0f;
-  _afWheelRing[0] = _afWheelRing[1] = _afWheelRing[2] = 0.0f;
+  _afWheelRing[0] = _afWheelRing[1] = _afWheelRing[2] = _afWheelRing[3] = 0.0f;
   IOSTouch_SetMoveFromStick();
   IOSTouch_SharedWheelOpened();
-  _pWheelList = (s->button == BTN_TAUNT) ? &_tauntList : &_wpnList;
+  _pWheelList = IOSTouch_ListOf(s->button);
   _bWheelOpen = 1;
   _bWheelTapMode = bHeld != 0;
   _iWheelButton = s->button;
@@ -2300,6 +2310,7 @@ static void IOSTouch_WheelClose(int i)
 {
   if (_bWheelOpen && IOSTouch_WheelCanPick(i)) {
     if (_pWheelList == &_tauntList) _iTauntPick = IOSTouch_WheelMapOf(_iWheelMap)->aSlots[i].iWeapon;
+    else if (_pWheelList == &_voiceList) _iVoicePick = IOSTouch_WheelMapOf(_iWheelMap)->aSlots[i].iWeapon;
     else IOSTouch_QueuePick(IOSTouch_WheelMapOf(_iWheelMap)->aSlots[i].iWeapon);
   }
   for (int t = 0; t < IOSTOUCH_MAX_TOUCHES; t++) {
@@ -2345,6 +2356,12 @@ static void IOSTouch_SetList(IOSTouchWeapons *pl, const IOSTouchWeapons *pw, uns
     *puListSeen = pl->uList;
     IOSTouch_ForgetIcons(iFirstIcon);
   }
+  // (UT2004) the voice wheel's next page: the wheel stays open on it
+  if (_bWheelOpen && _pWheelList == pl && pl == &_voiceList && IOSTouch_WheelCanOpen() && (int)pl->uList != _iWheelMap) {
+    IOSTouch_WheelBuild();
+    _iWheelHot = -1;
+    return;
+  }
   if (_bWheelOpen && _pWheelList == pl && (!IOSTouch_WheelCanOpen() || (int)pl->uList != _iWheelMap)) IOSTouch_WheelClose(-1);
 }
 
@@ -2358,6 +2375,22 @@ void IOSTouch_SetTaunts(const IOSTouchWeapons *pt)
 {
   static unsigned int uListSeen = 0;
   IOSTouch_SetList(&_tauntList, pt, &uListSeen, IOSTOUCH_WPN_MAX);
+}
+
+// (UT2004) the voice taunts: names only (no icons asked for); a new page keeps the wheel open
+void IOSTouch_SetVoices(const IOSTouchWeapons *pv, int ctPages)
+{
+  static unsigned int uListSeen = 0;
+  _ctVoicePages = ctPages > 0 ? ctPages : 1;
+  if (_iVoicePage >= _ctVoicePages) _iVoicePage = 0;
+  IOSTouchWeapons v = *pv;
+  uListSeen = v.uList; // (never asks for icons)
+  IOSTouch_SetList(&_voiceList, &v, &uListSeen, -1);
+}
+
+int IOSTouch_VoicePage(void)
+{
+  return _iVoicePage;
 }
 
 // ------------------------------------------------- the wheel's icons
@@ -2378,6 +2411,7 @@ static unsigned int _ulIconsNew = 0; // icons the view hasn't made images of yet
 // The icon a weapon shows: its own
 static int IOSTouch_WheelIconOf(int iWeapon)
 {
+  if (_pWheelList == &_voiceList) return -1; // (UT2004: the voice taunts have names, no pictures)
   return iWeapon + (_pWheelList == &_tauntList ? IOSTOUCH_WPN_MAX : 0);
 }
 
@@ -2385,6 +2419,7 @@ static int IOSTouch_WheelIconOf(int iWeapon)
 // its images)
 static void IOSTouch_ForgetIcons(int iFirst)
 {
+  if (iFirst < 0) return; // (the voice taunts have none)
   for (int w = iFirst; w < iFirst + IOSTOUCH_WPN_MAX; w++) {
     if (_aIcons[w].bHave || _aIcons[w].bGaveUp) _ulIconsNew |= 1u << w;
     _aIcons[w].bHave = _aIcons[w].bGaveUp = 0;
@@ -2625,11 +2660,14 @@ static void IOSTouch_WheelMiddleState(IOSTouchWheelMiddle *pm)
     for (int j = 0; j < m->ctSlots; j++) {
       if (m->aSlots[j].iWeapon == _wpn.iWanted) i = j;
     }
-    const int bTaunts = _pWheelList == &_tauntList; // (UT2004)
-    pm->strHint = bTaunts ? (_bWheelTapMode ? "tap a taunt" : "slide toward a taunt")
+    const int bTaunts = _pWheelList == &_tauntList, bVoice = _pWheelList == &_voiceList; // (UT2004)
+    static char strVoiceTitle[24];
+    snprintf(strVoiceTitle, sizeof(strVoiceTitle), _ctVoicePages > 1 ? "VOICE %d/%d" : "VOICE", _iVoicePage + 1, _ctVoicePages);
+    pm->strHint = bVoice ? (_ctVoicePages > 1 ? "tap here for more" : (_bWheelTapMode ? "tap a line" : "slide toward a line"))
+                : bTaunts ? (_bWheelTapMode ? "tap a taunt" : "slide toward a taunt")
                           : (_bWheelTapMode ? "tap a weapon" : "slide toward a weapon");
     if (i < 0) {
-      pm->strTitle = bTaunts ? "TAUNTS" : "WEAPONS";
+      pm->strTitle = bVoice ? strVoiceTitle : bTaunts ? "TAUNTS" : "WEAPONS";
       pm->iTitleLook = WTITLE_WHITE;
       return;
     }
@@ -3274,7 +3312,13 @@ static void IOSTouch_TouchEnded(const void *touch, double x, double y, int bCanc
         const IOSTouchSlot *o = &_aSlots[k];
         if (o != s && o->touch && o->role == ROLE_WHEEL && o->bWheelOpener && o->bArmed && !_bWheelTapMode) bSliding = 1;
       }
-      if (!(slice == -1 && bSliding) && !(slice >= 0 && IOSTouch_WheelSlotState(slice) != WSTATE_READY)) {
+      const double hx = x - _fWheelCX, hy = _fWheelCY - y;
+      if (_pWheelList == &_voiceList && _ctVoicePages > 1 && sqrt(hx * hx + hy * hy) < _fWheelR0 - 4.0) {
+        // (UT2004) a tap in the voice wheel's middle: its next page (the game makes the list)
+        _iVoicePage = (_iVoicePage + 1) % _ctVoicePages;
+        _ctWheelTicks++;
+      }
+      else if (!(slice == -1 && bSliding) && !(slice >= 0 && IOSTouch_WheelSlotState(slice) != WSTATE_READY)) {
         IOSTouch_WheelClose(slice);
       }
     }
@@ -3397,7 +3441,7 @@ static void IOSTouch_TickHolds(double now)
   // opening, which ignores every other touch, rather than saving or loading
   // under the wheel. While the wheel couldn't open (the player dead...)
   // there is no ring, and a press held that long is no tap either.
-  float afWheelRing[3] = { 0.0f, 0.0f, 0.0f };
+  float afWheelRing[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
   for (int i = 0; i < IOSTOUCH_MAX_TOUCHES && !_bWheelOpen; i++) {
     IOSTouchSlot *s = &_aSlots[i];
     if (!IOSTouch_IsWheelPress(s) || s->bFired) continue;
@@ -3405,7 +3449,7 @@ static void IOSTouch_TickHolds(double now)
     if (known - s->tDown >= IOSTOUCH_WHEEL_HOLD) {
       if (IOSTouch_WheelCanOpen()) {
         IOSTouch_WheelOpen(s, 1);
-        afWheelRing[0] = afWheelRing[1] = afWheelRing[2] = 0.0f;
+        afWheelRing[0] = afWheelRing[1] = afWheelRing[2] = afWheelRing[3] = 0.0f;
         break; // (every other touch is ignored now)
       }
       s->bFired = 1;
@@ -3419,6 +3463,7 @@ static void IOSTouch_TickHolds(double now)
   _afWheelRing[0] = afWheelRing[0];
   _afWheelRing[1] = afWheelRing[1];
   _afWheelRing[2] = afWheelRing[2];
+  _afWheelRing[3] = afWheelRing[3];
   // the furthest along of SAVE's and of LOAD's holds (a touch each)
   _fFpsRing = 0.0f; // (set again below while the tray's FPS is held)
   _fOpacityRing = 0.0f; // (...and OPACITY)
@@ -3815,7 +3860,7 @@ static void IOSTouch_ResetTouches(int bReading)
   _bWheelOpen = _bWheelTapMode = 0;
   _iWheelHot = -1;
   _ctWheelTicks = 0;
-  _afWheelRing[0] = _afWheelRing[1] = _afWheelRing[2] = 0.0f;
+  _afWheelRing[0] = _afWheelRing[1] = _afWheelRing[2] = _afWheelRing[3] = 0.0f;
   // and the cheat's list of levels closes (picking nothing)
   _bLevelListOpen = 0;
   _fFpsRing = 0.0f;
@@ -3843,6 +3888,8 @@ void IOSTouch_ReadInput(IOSTouchInput *pInput)
   pInput->iSelectWeapon = -1;
   pInput->iTaunt = _iTauntPick;
   _iTauntPick = -1;
+  pInput->iVoice = _iVoicePick;
+  _iVoicePick = -1;
   os_unfair_lock_lock(&_lock);
   if (_bReading) {
     pInput->fMoveX = _fMoveX;
@@ -4172,7 +4219,7 @@ typedef struct {
   int bCheatSaved;
   UIImpactFeedbackGenerator *cheatThump;
   int bTrayLevelShown;    // the tray's buttons were last placed with LEVEL, NOCLIP, GAMES in it (as _bTrayLevelPlaced)
-  CAShapeLayer *aWheelRings[3]; // NEXT WPN's, PREV WPN's and (UT2004) TAUNT's holds (they open a wheel)
+  CAShapeLayer *aWheelRings[4]; // NEXT WPN's, PREV WPN's and (UT2004) TAUNT's and VOICE's holds (they open a wheel)
   // The weapon wheel (makeWheel): the dim and its disc, each slice, its icon
   // (the second layer unused here), count and name, the needle, the middle's
   // lines, "cancel"; the haptic tick; the icons as images (each weapon's,
@@ -4346,8 +4393,8 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
     menuRing = IOSTouch_MakeHoldRing(_aButtons[BTN_MENU].radius);
     [aButtonViews[BTN_MENU].layer addSublayer:menuRing];
     // ...and NEXT WPN's and PREV WPN's, held still to open the weapon wheel to tap
-    for (int k = 0; k < 3; k++) {
-      const int b = k == 2 ? BTN_TAUNT : k ? BTN_PREVWPN : BTN_NEXTWPN;
+    for (int k = 0; k < 4; k++) {
+      const int b = k == 3 ? BTN_VOICE : k == 2 ? BTN_TAUNT : k ? BTN_PREVWPN : BTN_NEXTWPN;
       aWheelRings[k] = IOSTouch_MakeHoldRing(_aButtons[b].radius);
       [aButtonViews[b].layer addSublayer:aWheelRings[k]];
     }
@@ -5013,6 +5060,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   [self setRing:aWheelRings[0] progress:_afWheelRing[0]];
   [self setRing:aWheelRings[1] progress:_afWheelRing[1]];
   [self setRing:aWheelRings[2] progress:_afWheelRing[2]];
+  [self setRing:aWheelRings[3] progress:_afWheelRing[3]];
   [self syncWheel];
   [self syncLevels];
   [self refreshMessage];
@@ -5315,7 +5363,8 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       IOSTouch_WheelSlotRects(i, look.bPopped, look.iCount >= 0 || bTaunts, &rIcon, &rRow);
       const CGRect ri = CGRectMake(rIcon.x0, rIcon.y0, rIcon.x1 - rIcon.x0, rIcon.y1 - rIcon.y0);
       const int w = m->aSlots[i].iWeapon;
-      id image = aIconImages[IOSTouch_WheelIconOf(w)][look.iIcon];
+      const int iIconSlot = IOSTouch_WheelIconOf(w);
+      id image = iIconSlot >= 0 ? aIconImages[iIconSlot][look.iIcon] : nil;
       if (image) {
         aIconLayers[i][0].frame = ri;
         aIconLayers[i][0].contents = image;
@@ -5338,8 +5387,11 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       else {
         // no icon (yet): the name
         UILabel *n = aNameLabels[i];
-        n.numberOfLines = 2;
-        n.text = [[NSString stringWithUTF8String:m->aSlots[i].strName] stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
+        // (UT2004) a voice taunt's line wraps on up to three lines; a weapon's name, a word a line
+        const int bVoiceLine = _pWheelList == &_voiceList;
+        n.numberOfLines = bVoiceLine ? 3 : 2;
+        n.text = bVoiceLine ? [NSString stringWithUTF8String:m->aSlots[i].strName]
+                            : [[NSString stringWithUTF8String:m->aSlots[i].strName] stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
         n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold]; // (UT2004: 9 in the DOOM port)
         n.adjustsFontSizeToFitWidth = YES;
         n.minimumScaleFactor = 0.6;
@@ -5528,6 +5580,7 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
   [self setRing:aWheelRings[0] progress:_afWheelRing[0]];
   [self setRing:aWheelRings[1] progress:_afWheelRing[1]];
   [self setRing:aWheelRings[2] progress:_afWheelRing[2]];
+  [self setRing:aWheelRings[3] progress:_afWheelRing[3]];
   [self syncWheel]; // (a hold may have opened the weapon wheel, or the game closed it)
   if (bShowCameraSaved != _bShowCamera) {
     bShowCameraSaved = _bShowCamera;
