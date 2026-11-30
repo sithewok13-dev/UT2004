@@ -157,7 +157,8 @@ class USDLViewport : public UViewport
 	BYTE				TapState;
 	// iOS: when the finger went down, how far it has moved up or down, and the scrolling not yet sent.
 	DOUBLE				TapDownTime;
-	FLOAT				TapMoved, TapScroll;
+	FLOAT				TapMoved, TapMovedX, TapScroll;
+	UBOOL				TapScrollAcross;
 	INT					TextToSpeechObject;  // file descriptor for named pipe.
 
 	// Constructor.
@@ -216,6 +217,7 @@ class USDLViewport : public UViewport
 	void SwitchVirtualJoystick( UBOOL On );
 #if __IOS__
 	// SDLTouchIOS.cpp: the iOS touch overlay, once a frame.
+	UBOOL OverDropSource();
 	void IOSTouchFrame( UBOOL InMenu );
 #endif
 	INT VehicleSeats( INT& Seat );

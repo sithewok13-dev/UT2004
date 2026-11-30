@@ -1094,6 +1094,17 @@ void USDLViewport::KeyEvent( const SDL_KeyboardEvent& Event )
 }
 
 #if __IOS__
+// Whether the menu's control under the pointer can be dragged (GUIController's ActiveControl, a
+// GUIComponent with bDropSource: XInterface's script classes, read by name).
+UBOOL USDLViewport::OverDropSource()
+{
+	UObject* Controller = GUIController;
+	UObjectProperty* Active = Controller ? FindField<UObjectProperty>( Controller->GetClass(), TEXT("ActiveControl") ) : NULL;
+	UObject* Control = Active ? *(UObject**)((BYTE*)Controller + Active->Offset) : NULL;
+	UBoolProperty* Source = Control ? FindField<UBoolProperty>( Control->GetClass(), TEXT("bDropSource") ) : NULL;
+	return Source && (*(BITFIELD*)((BYTE*)Control + Source->Offset) & Source->BitMask);
+}
+
 extern DWORD GIOSScreenTaps;
 extern "C" void IOSGameMenuInset( float* Left, float* Right );
 #endif
@@ -1132,7 +1143,7 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 #if __IOS__
 			TapState = TAP_Hold;
 			TapDownTime = appSeconds();
-			TapMoved = TapScroll = 0.f;
+			TapMoved = TapMovedX = TapScroll = 0.f;
 #else
 			TapState = TAP_Wait;
 #endif
@@ -1189,29 +1200,53 @@ void USDLViewport::MouseMotionEvent( const SDL_MouseMotionEvent& Event, UBOOL In
 	if( !InMenu && Client->VJWanted && (Event.which == SDL_TOUCH_MOUSEID || Event.which == SDL_PEN_MOUSEID) )
 		return;
 #if __IOS__
-	// A finger down in a menu that has not pressed yet: moving up or down scrolls what is under it,
-	// one wheel notch per list row, and the pointer stays where the finger went down.
+	// A finger down in a menu that has not pressed yet: once it has moved, up or down it scrolls
+	// what is under it (a wheel notch per list row), across it scrolls a list sideways (the bot
+	// page's characters) -- unless what is under it can be dragged (a character onto a team: a
+	// GUI drop source) and the finger goes up or down: then it presses there and drags.
 	if( InMenu && Event.which == SDL_TOUCH_MOUSEID && (TapState == TAP_Hold || TapState == TAP_Scroll) )
 	{
 		if( TapState == TAP_Hold )
 		{
 			TapMoved += Abs( Event.yrel );
-			if( TapMoved < 10.f )
+			TapMovedX += Abs( Event.xrel );
+			if( Max( TapMoved, TapMovedX ) < 10.f )
 				return;
+			UBOOL Across = TapMovedX > TapMoved;
+			if( !Across && OverDropSource() )
+			{
+				CauseInputEvent( IK_LeftMouse, IST_Press );
+				TapState = TAP_None;	// (the motion moves the pointer, the finger's lift lets go)
+				goto Move;
+			}
 			TapState = TAP_Scroll;
+			TapScrollAcross = Across;
 			TapScroll = 0.f;
 		}
-		// Points, about a list row with the phone's menu fonts.
-		const FLOAT Row = 16.f;
-		TapScroll += Event.yrel;
+		// Points, about a list row with the phone's menu fonts (a portrait across).
+		const FLOAT Row = TapScrollAcross ? 40.f : 16.f;
+		TapScroll += TapScrollAcross ? Event.xrel : Event.yrel;
 		while( Abs( TapScroll ) >= Row )
 		{
-			// The finger going up shows what is further down.
+			// The finger going up (or left) shows what is further on.
 			EInputKey Key = TapScroll < 0.f ? IK_MouseWheelDown : IK_MouseWheelUp;
 			CauseInputEvent( Key, IST_Press );
 			CauseInputEvent( Key, IST_Release );
 			TapScroll -= TapScroll < 0.f ? -Row : Row;
 		}
+		return;
+	}
+Move:
+	// A finger in a menu moves the pointer with it (the pointer is in pixels, a finger's motion in
+	// points; the menus are drawn between margins, see UnRender.cpp).
+	if( InMenu && Event.which == SDL_TOUCH_MOUSEID )
+	{
+		float Left, Right;
+		IOSGameMenuInset( &Left, &Right );
+		FLOAT Scale = SDL_GetWindowPixelDensity( Client->Window ) / Max( 1.f - Left - Right, 0.5f );
+		MouseMoved = true;
+		DX += Event.xrel * Scale;
+		DY += Event.yrel * SDL_GetWindowPixelDensity( Client->Window );
 		return;
 	}
 #endif
