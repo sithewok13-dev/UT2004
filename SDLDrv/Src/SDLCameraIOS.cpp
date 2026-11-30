@@ -77,9 +77,6 @@ static INT Taken = 0, Shots = 0;
 static DOUBLE TStage = 0, TShown = 0, TWaited = 0;
 static UBOOL Asked = 0;
 
-// The bots turned to the lens: put back when the stage ends.
-struct FTurned { APawn* Pawn; FRotator Rotation; };
-static TArray<FTurned> Turned;
 
 static FLOAT Rand01()
 {
@@ -266,100 +263,350 @@ extern "C" void IOSCamera_FreezeZoom(float factor)
 }
 
 /*-----------------------------------------------------------------------------
-	The selfie: the camera at arm's length, the player's character and the
-	bots in view posed facing it.
+	The selfie, as the owner's Jedi Knight port has it (OpenJKDF2-iOS'
+	iosSelfie.c): a group photo. Up to SELFIE_MAX_PEOPLE bots, the nearest,
+	are brought in round the player for it -- a front row beside the player,
+	rows behind -- all facing the lens, three quarters on now and then, some
+	of the front row crouching. Each strikes a pose: the characters' own
+	gestures (point, beckon, halt, cheer: TauntAnims 0..3) and taunts, held
+	half way through. The player turns to the camera held out at arm's
+	length, the phone arm out to it (the point gesture), the weapon put
+	away; now and then showing the weapon off instead. The camera is held
+	higher or lower now and then, and tilted. Now and then a rare moment:
+	everyone points at the player, or one didn't get the memo and faces
+	away; one selfie in a few, a photobomber pops up at the edge of the
+	photo. Everyone is lit a little for the flash. Nothing of it stays: the
+	places, turns, light and weapon are put back when the selfie ends, and
+	the game was held all along.
 -----------------------------------------------------------------------------*/
 
-static FLOAT SelfieYaw = 0;
+#define SELFIE_MAX_PEOPLE		8
+#define SELFIE_GATHER_RANGE		6000.f	// bots further than this stay out of it
+#define SELFIE_ARM				125.f	// the camera from the player's head
+#define SELFIE_FLASH_GLOW		56		// the flash: everyone's AmbientGlow at least this
+#define SELFIE_CROUCH_CHANCE	0.35f	// each of the front row
+#define SELFIE_TURN_CHANCE		0.45f	// three quarters on
+#define SELFIE_WEAPON_CHANCE	0.3f	// the player shows the weapon off
+#define SELFIE_RARE_CHANCE		0.05f	// one photo in 20
+#define SELFIE_PHOTOBOMB_CHANCE	0.17f	// one selfie in 6
+#define SELFIE_HIGH_CHANCE		0.2f
+#define SELFIE_LOW_CHANCE		0.15f
+#define SELFIE_TILT_CHANCE		0.3f
 
-static void PoseIn( APawn* P, UBOOL Taunting )
+// Everyone in it, and what to put back.
+struct FPosed
 {
-	if( !P || !P->Mesh || !P->Mesh->IsA( USkeletalMesh::StaticClass() ) )
-		return;
-	USkeletalMeshInstance* Instance = Cast<USkeletalMeshInstance>( P->Mesh->MeshGetInstance( P ) );
-	INT Count = P->TauntAnims.Num();
-	if( !Instance || !Count )
-		return;
-	// The player: any taunt; the bots: one of the four gestures (point, beckon, halt, cheer).
-	INT Pick = Taunting ? appRand() % Count : appRand() % Min( Count, 4 );
-	if( Instance->AnimForcePose( P->TauntAnims(Pick), 0.35f + 0.3f * Rand01(), 0.f, 0 ) )
-		Instance->LastGTicks = 0;
-}
+	APawn*		Pawn;
+	FVector		Location;
+	FRotator	Rotation;
+	BYTE		AmbientGlow;
+	UBOOL		Crouch;
+	UBOOL		Photobomber;
+	FLOAT		Lateral, Depth;		// their place in the group (from the player: to the lens's right, away from it)
+};
+static TArray<FPosed> Posed;			// [0]: the player
+static AActor* HiddenWeapon = NULL;		// the player's weapon in hand, put away for the photo
+static UBOOL HiddenWeaponWas = 0;
+static FLOAT SelfieYaw = 0;				// the lens looks this way (radians), at the player
+static FLOAT SelfieFov = 0;				// its lens (0: the player's own)
 
-static void TurnToLens( APawn* P )
+static FVector Flat( FLOAT YawRad ) { return Dir( YawRad, 0.f ); }
+
+static FPosed* Remember( APawn* P )
 {
-	FTurned* T = NULL;
-	for( INT i=0; i<Turned.Num(); i++ )
-		if( Turned(i).Pawn == P )
-			T = &Turned(i);
-	if( !T )
-	{
-		T = new(Turned) FTurned;
-		T->Pawn = P;
-		T->Rotation = P->Rotation;
-	}
-	FRotator R = Look( CamLoc - P->Location );
-	P->Rotation = FRotator( 0, R.Yaw, 0 );
+	for( INT i=0; i<Posed.Num(); i++ )
+		if( Posed(i).Pawn == P )
+			return &Posed(i);
+	FPosed* R = new(Posed) FPosed;
+	appMemzero( R, sizeof(FPosed) );
+	R->Pawn = P;
+	R->Location = P->Location;
+	R->Rotation = P->Rotation;
+	R->AmbientGlow = P->AmbientGlow;
+	return R;
 }
 
 static void PutBack()
 {
-	for( INT i=0; i<Turned.Num(); i++ )
-		if( Turned(i).Pawn && !Turned(i).Pawn->bDeleteMe )
-			Turned(i).Pawn->Rotation = Turned(i).Rotation;
-	Turned.Empty();
+	for( INT i=0; i<Posed.Num(); i++ )
+	{
+		APawn* P = Posed(i).Pawn;
+		if( !P || P->bDeleteMe )
+			continue;
+		P->Location = Posed(i).Location;
+		P->Rotation = Posed(i).Rotation;
+		P->AmbientGlow = Posed(i).AmbientGlow;
+	}
+	Posed.Empty();
+	if( HiddenWeapon && !HiddenWeapon->bDeleteMe )
+		HiddenWeapon->bHidden = HiddenWeaponWas;
+	HiddenWeapon = NULL;
+	SelfieFov = 0;
 }
 
-// The camera for this shot: in front of the player's face, a little up and to the side; the side
-// with room. 0 if there is none.
+static USkeletalMeshInstance* Skeleton( APawn* P )
+{
+	if( !P || !P->Mesh || !P->Mesh->IsA( USkeletalMesh::StaticClass() ) )
+		return NULL;
+	return Cast<USkeletalMeshInstance>( P->Mesh->MeshGetInstance( P ) );
+}
+
+// A pose held: the sequence at a point of it; the body's twist toward where it last aimed let go
+// (the turn here is the whole body's).
+static void HoldPose( APawn* P, FName Sequence, FLOAT Frame )
+{
+	USkeletalMeshInstance* Instance = Skeleton( P );
+	if( !Instance || Sequence == NAME_None )
+		return;
+	if( Instance->AnimForcePose( Sequence, Frame, 0.f, 0 ) )
+	{
+		Instance->SetBoneRotation( P->RootBone, FRotator(0,0,0), 0, 0.f );
+		Instance->SetBoneDirection( P->HeadBone, FRotator(0,0,0), FVector(0,0,0), 0.f, 0 );
+		Instance->SetBoneDirection( P->SpineBone1, FRotator(0,0,0), FVector(0,0,0), 0.f, 0 );
+		Instance->SetBoneDirection( P->SpineBone2, FRotator(0,0,0), FVector(0,0,0), 0.f, 0 );
+		Instance->LastGTicks = 0;
+	}
+}
+
+// One of the four gestures (TauntAnims 0..3: point, beckon, halt, cheer), or now and then a taunt.
+static FName Gesture( APawn* P, INT Which = -1 )
+{
+	INT Count = P->TauntAnims.Num();
+	if( !Count )
+		return NAME_None;
+	if( Which >= 0 && Which < Count )
+		return P->TauntAnims(Which);
+	if( Count > 4 && Rand01() < 0.3f )
+		return P->TauntAnims(4 + appRand() % (Count - 4));
+	return P->TauntAnims(appRand() % Min( Count, 4 ));
+}
+
+// The floor under a place, someone of this height standing on it there (0 if there is no floor
+// near the player's, or the way from the player's head to it is blocked).
+static UBOOL Stand( const FVector& Spot, APawn* P, FVector& Out )
+{
+	APawn* Me = Player();
+	ULevel* L = Level();
+	if( !L || !Sees( Head( Me ), Spot + FVector( 0, 0, Me->BaseEyeHeight ) ) )
+		return 0;
+	FVector Top = Spot + FVector( 0, 0, 60.f ), Bottom = Spot - FVector( 0, 0, 200.f );
+	FCheckResult Hit(1.f);
+	if( L->SingleLineCheck( Hit, NULL, Bottom, Top, TRACE_World ) )
+		return 0;
+	FLOAT FloorZ = Hit.Location.Z;
+	if( Abs( FloorZ - (Me->Location.Z - Me->CollisionHeight) ) > 70.f )
+		return 0;
+	Out = FVector( Spot.X, Spot.Y, FloorZ + P->CollisionHeight );
+	return 1;
+}
+
+// The group's places (to the lens's right of the player, away from the lens), nearest first.
+static const FLOAT GroupPlaces[][2] =
+{
+	{ -72.f, 18.f }, { 72.f, 18.f },							// the front row, beside the player
+	{ -38.f, 105.f }, { 38.f, 105.f }, { -112.f, 98.f }, { 112.f, 98.f },	// the second row
+	{ 0.f, 185.f }, { -78.f, 190.f }, { 78.f, 190.f },			// the back
+};
+
+// Who is in it: the nearest bots, each put in the next place that has a floor and can be seen.
+static void Gather()
+{
+	APawn* Me = Player();
+	FVector Away = Flat( SelfieYaw ), Right = Flat( SelfieYaw + PI * 0.5f );
+	// The bots by distance.
+	TArray<APawn*> Bots;
+	for( AController* C = PC->Level->ControllerList; C; C = C->nextController )
+	{
+		APawn* P = C->Pawn;
+		if( !P || P == Me || P->bDeleteMe || P->bHidden || P->Health <= 0 || P->IsA( AVehicle::StaticClass() ) || !Skeleton( P ) )
+			continue;
+		if( (P->Location - Me->Location).Size() > SELFIE_GATHER_RANGE )
+			continue;
+		INT At = 0;
+		while( At < Bots.Num() && (Bots(At)->Location - Me->Location).SizeSquared() < (P->Location - Me->Location).SizeSquared() )
+			At++;
+		Bots.Insert( At );
+		Bots(At) = P;
+	}
+	INT Next = 0;
+	for( INT b=0; b<Bots.Num() && Posed.Num() <= SELFIE_MAX_PEOPLE; b++ )
+	{
+		APawn* P = Bots(b);
+		for( ; Next < ARRAY_COUNT(GroupPlaces); Next++ )
+		{
+			FLOAT Lat = GroupPlaces[Next][0] + (Rand01() - 0.5f) * 16.f, Depth = GroupPlaces[Next][1] + (Rand01() - 0.5f) * 14.f;
+			FVector Spot;
+			if( !Stand( Me->Location + Away * Depth + Right * Lat, P, Spot ) )
+				continue;
+			FPosed* R = Remember( P );
+			R->Lateral = Lat;
+			R->Depth = Depth;
+			P->Location = Spot;
+			Next++;
+			break;
+		}
+		if( Next >= ARRAY_COUNT(GroupPlaces) )
+			break;
+	}
+	// One selfie in a few: a photobomber pops up at the edge of the photo, near the lens: the
+	// nearest bot left out of the group.
+	if( Rand01() < SELFIE_PHOTOBOMB_CHANCE )
+		for( INT b=0; b<Bots.Num(); b++ )
+		{
+			UBOOL InIt = 0;
+			for( INT i=0; i<Posed.Num(); i++ )
+				InIt |= Posed(i).Pawn == Bots(b);
+			if( InIt )
+				continue;
+			FLOAT Side = Rand01() < 0.5f ? -1.f : 1.f;
+			FVector Spot;
+			if( Stand( Me->Location - Away * 50.f + Right * (Side * 95.f), Bots(b), Spot ) )
+			{
+				FPosed* R = Remember( Bots(b) );
+				R->Lateral = Side * 95.f;
+				R->Depth = -50.f;
+				R->Photobomber = 1;
+				Bots(b)->Location = Spot;
+			}
+			break;
+		}
+}
+
+// The camera for this shot: out at arm's length toward the lens's side, now and then higher or
+// lower and tilted, looking at the middle of everyone's heads; a lens wide enough for them all.
 static UBOOL PlaceSelfie( INT Shot )
 {
 	APawn* Me = Player();
 	FVector H = Head( Me );
-	static const FLOAT Turns[] = { 0.f, 0.6f, -0.6f, 1.2f, -1.2f, PI };
-	for( INT t=0; t<ARRAY_COUNT(Turns); t++ )
+	FLOAT Lift = 12.f;
+	FLOAT Roll = 0.f;
+	FLOAT R = Rand01();
+	if( R < SELFIE_HIGH_CHANCE )
+		Lift = 48.f;
+	else if( R < SELFIE_HIGH_CHANCE + SELFIE_LOW_CHANCE )
+		Lift = -14.f;
+	if( Rand01() < SELFIE_TILT_CHANCE )
+		Roll = (Rand01() - 0.5f) * 2.f * 6.f;
+	FVector Want = H - Flat( SelfieYaw ) * SELFIE_ARM + Flat( SelfieYaw + PI * 0.5f ) * (Shot & 1 ? 18.f : -18.f) + FVector( 0, 0, Lift );
+	FLOAT Room = Clear( H, Want );
+	if( Room < 50.f )
+		return 0;
+	CamLoc = H + (Want - H) * ((Room - 8.f) / (Want - H).Size());
+	// The middle of the heads.
+	FVector Middle = H;
+	for( INT i=1; i<Posed.Num(); i++ )
+		Middle += Head( Posed(i).Pawn );
+	Middle /= (FLOAT)Posed.Num();
+	CamRot = Look( Middle - FVector( 0, 0, 10.f ) - CamLoc );
+	CamRot.Roll = appRound( Roll * 65536.f / 360.f );
+	// The lens: everyone's head well inside, at least the player's view's.
+	FVector Ahead = CamRot.Vector();
+	FLOAT Widest = 0.f;
+	for( INT i=0; i<Posed.Num(); i++ )
 	{
-		FLOAT Yaw = SelfieYaw + Turns[t] + (Shot ? (Rand01() - 0.5f) * 0.5f : 0.f);
-		FLOAT Arm = 120.f + 20.f * Rand01();
-		FVector Want = H + Dir( Yaw, 0.f ) * Arm + Dir( Yaw + PI * 0.5f, 0.f ) * (20.f * (Shot & 1 ? -1.f : 1.f)) + FVector( 0, 0, 18.f );
-		if( Clear( H, Want ) < (Want - H).Size() - 8.f )
-			continue;
-		CamLoc = Want;
-		// Looking back at the face, the people behind in the shot too.
-		CamRot = Look( H - FVector( 0, 0, 12.f ) - CamLoc );
-		Me->Rotation = FRotator( 0, Look( CamLoc - Me->Location ).Yaw, 0 );
-		CamOn = 1;
-		return 1;
+		FVector To = Head( Posed(i).Pawn ) - CamLoc;
+		FLOAT Along = Max( To | Ahead, 1.f );
+		Widest = Max( Widest, appAtan( (To - Ahead * Along).Size() / Along ) );
 	}
-	return 0;
+	SelfieFov = Clamp( (FLOAT)(2.f * Widest * 1.35f * 180.f / PI), EyeFov, 115.f );
+	CamOn = 1;
+	return 1;
 }
 
+// Everyone posed afresh for a photo.
 static void PoseSelfie()
 {
 	APawn* Me = Player();
-	PoseIn( Me, 1 );
-	// The bots in the shot (behind the player, within range, seen by the lens) turn to it.
-	FVector Lens = CamRot.Vector();
-	for( AController* C = PC->Level->ControllerList; C; C = C->nextController )
+	FLOAT Rare = Rand01() < SELFIE_RARE_CHANCE ? Rand01() : -1.f;	// < 0.5: all point at the player; else one faces away
+	INT Odd = Posed.Num() > 2 ? 1 + appRand() % (Posed.Num() - 1) : -1;
+	for( INT i=0; i<Posed.Num(); i++ )
 	{
-		APawn* P = C->Pawn;
-		if( !P || P == Me || P->bHidden || P->IsA( AVehicle::StaticClass() ) )
-			continue;
-		FVector To = P->Location - CamLoc;
-		FLOAT D = To.Size();
-		if( D > SELFIE_RANGE || (To / Max( D, 1.f ) | Lens) < 0.75f || !Sees( CamLoc, P->Location ) )
-			continue;
-		TurnToLens( P );
-		PoseIn( P, 0 );
+		FPosed& R = Posed(i);
+		APawn* P = R.Pawn;
+		FLOAT Yaw = Look( CamLoc - P->Location ).Yaw * 2.f * PI / 65536.f;
+		FName Pose;
+		FLOAT Frame = 0.4f + 0.25f * Rand01();
+		if( P == Me )
+		{
+			// The phone arm out to the lens (the point gesture), turned a little away from it; or the
+			// weapon shown off.
+			UBOOL ShowWeapon = Rand01() < SELFIE_WEAPON_CHANCE;
+			Pose = ShowWeapon ? Gesture( P, 3 ) : Gesture( P, 0 );
+			Yaw += 0.35f;
+			if( HiddenWeapon )
+				HiddenWeapon->bHidden = ShowWeapon ? HiddenWeaponWas : 1;
+		}
+		else
+		{
+			if( Rare >= 0.f && Rare < 0.5f )
+			{
+				// Everyone points at the player.
+				Yaw = Look( Me->Location - P->Location ).Yaw * 2.f * PI / 65536.f;
+				Pose = Gesture( P, 0 );
+			}
+			else if( Rare >= 0.5f && i == Odd )
+			{
+				// Didn't get the memo.
+				Yaw += PI;
+				Pose = Gesture( P );
+			}
+			else
+			{
+				if( Rand01() < SELFIE_TURN_CHANCE )
+					Yaw += (Rand01() - 0.5f) * 2.f * 0.6f;
+				else
+					Yaw += (Rand01() - 0.5f) * 2.f * 0.12f;
+				Pose = R.Photobomber ? Gesture( P, 4 ) : Gesture( P );
+			}
+			// Some of the front row crouch (their place lower by what crouching takes off).
+			UBOOL Crouch = !R.Photobomber && R.Depth < 50.f && Rand01() < SELFIE_CROUCH_CHANCE && P->IdleCrouchAnim != NAME_None;
+			FLOAT Drop = P->CollisionHeight - P->CrouchHeight;
+			if( Crouch != R.Crouch )
+			{
+				P->Location.Z += Crouch ? -Drop : Drop;
+				R.Crouch = Crouch;
+			}
+			if( Crouch )
+			{
+				Pose = P->IdleCrouchAnim;
+				Frame = 0.f;
+			}
+		}
+		P->Rotation = FRotator( 0, appRound( Yaw * 65536.f / (2.f * PI) ), 0 );
+		P->AmbientGlow = Max<BYTE>( R.AmbientGlow, SELFIE_FLASH_GLOW );
+		HoldPose( P, Pose, Frame );
 	}
 }
 
 static UBOOL SelfieBegin()
 {
-	if( !Player() )
+	APawn* Me = Player();
+	if( !Me || !Skeleton( Me ) )
 		return 0;
-	SelfieYaw = YawOf( EyeRot );
-	TurnToLens( Player() );	// (its rotation saved, to put back)
+	Remember( Me );
+	// The lens looks back at the player from where the player was looking; the way with the most
+	// room for the camera if not there.
+	FVector H = Head( Me );
+	FLOAT EyeYaw = YawOf( EyeRot );
+	static const FLOAT Turns[] = { 0.f, 0.7f, -0.7f, 1.4f, -1.4f, PI };
+	SelfieYaw = EyeYaw + PI;
+	FLOAT Best = -1.f;
+	for( INT t=0; t<ARRAY_COUNT(Turns); t++ )
+	{
+		FLOAT Y = EyeYaw + PI + Turns[t];
+		FLOAT Room = Clear( H, H - Flat( Y ) * SELFIE_ARM ) + 0.3f * Clear( H, H + Flat( Y ) * 200.f );
+		if( Room > Best + 20.f )
+		{
+			Best = Room;
+			SelfieYaw = Y;
+		}
+	}
+	// The weapon put away (the third person one, in the player's hand).
+	AWeapon* W = Me->Weapon;
+	HiddenWeapon = W ? W->ThirdPersonActor : NULL;
+	if( HiddenWeapon )
+		HiddenWeaponWas = HiddenWeapon->bHidden;
+	Gather();
 	if( !PlaceSelfie( 0 ) )
 		return 0;
 	PoseSelfie();
@@ -667,7 +914,8 @@ extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play )
 		if( Stage != STAGE_NONE || Burst )
 			Abort();
 		Paused = 0;
-		Turned.Empty();
+		Posed.Empty();
+		HiddenWeapon = NULL;
 		EyeKnown = 0;
 		PC = Player;
 	}
@@ -741,7 +989,8 @@ extern "C" void IOSCameraView( UViewport* Viewport, AActor*& CameraActor, FVecto
 	{
 		Location = CamLoc;
 		Rotation = CamRot;
-		Fov = 2.f * appAtan( appTan( EyeFov * PI / 360.f ) / Max( CamZoom, 1.f ) ) * 180.f / PI;
+		Fov = Stage == STAGE_SELFIE && SelfieFov > 0.f ? SelfieFov
+			: 2.f * appAtan( appTan( EyeFov * PI / 360.f ) / Max( CamZoom, 1.f ) ) * 180.f / PI;
 		CameraActor = P;
 		SavedBehindView = P->bBehindView;
 		P->bBehindView = 1;
