@@ -5309,7 +5309,9 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       L.lineWidth = look.fLine;
       L.zPosition = look.bPopped ? 1.0 : 0.0;
       IOSTouchRect rIcon, rRow;
-      IOSTouch_WheelSlotRects(i, look.bPopped, look.iCount >= 0, &rIcon, &rRow);
+      // (UT2004) the taunt wheel's slices have no count: their row under the picture says the move
+      const int bTaunts = _pWheelList == &_tauntList;
+      IOSTouch_WheelSlotRects(i, look.bPopped, look.iCount >= 0 || bTaunts, &rIcon, &rRow);
       const CGRect ri = CGRectMake(rIcon.x0, rIcon.y0, rIcon.x1 - rIcon.x0, rIcon.y1 - rIcon.y0);
       const int w = m->aSlots[i].iWeapon;
       id image = aIconImages[IOSTouch_WheelIconOf(w)][look.iIcon];
@@ -5317,10 +5319,25 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
         aIconLayers[i][0].frame = ri;
         aIconLayers[i][0].contents = image;
         aIconLayers[i][0].hidden = NO;
+        if (bTaunts) {
+          // (UT2004) the move's name under its picture, as wide as the slice allows
+          UILabel *n = aNameLabels[i];
+          n.text = [NSString stringWithUTF8String:m->aSlots[i].strName];
+          n.numberOfLines = 1;
+          n.font = [UIFont systemFontOfSize:11.0 * f->k weight:UIFontWeightSemibold];
+          n.adjustsFontSizeToFitWidth = YES;
+          n.minimumScaleFactor = 0.5;
+          n.textColor = IOSTouch_Colour(look.afText);
+          const double wRow = fmax(ri.size.width * 1.9, 60.0 * f->k);
+          n.bounds = CGRectMake(0, 0, wRow, ceil(11.0 * f->k * 1.3));
+          n.center = CGPointMake(CGRectGetMidX(ri), (rRow.y0 + rRow.y1) * 0.5);
+          n.hidden = NO;
+        }
       }
       else {
         // no icon (yet): the name
         UILabel *n = aNameLabels[i];
+        n.numberOfLines = 2;
         n.text = [[NSString stringWithUTF8String:m->aSlots[i].strName] stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
         n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold]; // (UT2004: 9 in the DOOM port)
         n.adjustsFontSizeToFitWidth = YES;
