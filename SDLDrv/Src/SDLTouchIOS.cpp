@@ -603,6 +603,27 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	APlayerController* PC = Actor;
 	APawn* Pawn = PC ? PC->Pawn : NULL;
 
+	// The messages along the top ("You killed ...", sprees, combos, the countdown: a LocalMessage's
+	// PosY under 0.3) a little lower, under the touch controls' top row; their classes load as
+	// they are needed, so each level is looked through once.
+	static ALevelInfo* MessagesShiftedFor = NULL;
+	static TArray<UClass*> MessagesShifted;
+	if( PC && PC->Level != MessagesShiftedFor )
+	{
+		MessagesShiftedFor = PC->Level;
+		static UClass* LocalMessage = FindObject<UClass>( ANY_PACKAGE, TEXT("LocalMessage") );
+		UFloatProperty* PosY = LocalMessage ? FindField<UFloatProperty>( LocalMessage, TEXT("PosY") ) : NULL;
+		if( PosY )
+			for( TObjectIterator<UClass> It; It; ++It )
+				if( It->IsChildOf( LocalMessage ) && MessagesShifted.FindItemIndex( *It ) == INDEX_NONE )
+				{
+					MessagesShifted.AddItem( *It );
+					FLOAT* Y = (FLOAT*)((BYTE*)It->GetDefaultObject() + PosY->Offset);
+					if( *Y < 0.3f )
+						*Y += 0.07f;
+				}
+	}
+
 	// Downloads and connecting ("Receiving ... (F10 Cancels)") use the HUD's progress font,
 	// Eurostile 12, meant for a monitor: 24 on a phone.
 	static const TCHAR* ProgressFont = TEXT("UT2003Fonts.FontEurostile24");
