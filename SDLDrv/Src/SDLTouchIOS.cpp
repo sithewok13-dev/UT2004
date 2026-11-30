@@ -17,6 +17,9 @@
 	  FIRE: Fire; the secondary button (IOSTOUCH_CROUCH): ALT FIRE; the arc's
 	  JUMP: Jump; its other button (IOSTOUCH_USE): CROUCH; MAP's tap
 	  (IOSTOUCH_REQ_MAP): USE.
+	UT2004's own, shown from the tray: DODGE (the stick tapped twice, as a
+	dodge is), TAUNT (a voice taunt; held or slid, the taunt wheel of moves),
+	and CHEAT (held: god mode and Loaded; tapped: the cheat menu).
 =============================================================================*/
 
 #include "SDLDrv.h"
@@ -186,6 +189,154 @@ static void HideMainMenuExit( UObject* GUIController )
 		*(BITFIELD*)((BYTE*)Quit + Visible->Offset) &= ~Visible->BitMask;
 }
 
+/*-----------------------------------------------------------------------------
+	Taunts: the taunt wheel lists the player's character's taunt moves (Pawn's
+	TauntAnims and their names, as the speech menu's Taunt Anim list), a pick
+	plays it with the Taunt command; TAUNT tapped says a voice taunt from the
+	character's voice pack (as the speech menu's Taunt list, Speech TAUNT n).
+-----------------------------------------------------------------------------*/
+
+static FName GTauntAnims[IOSTOUCH_WPN_MAX];
+
+static void ListTaunts( APawn* Pawn, UBOOL Play, IOSTouchWeapons& L )
+{
+	appMemzero( &L, sizeof(L) );
+	L.iWanted = -1;
+	L.bInfiniteAmmo = 1;
+	// On foot only: in a vehicle the driver is out of sight.
+	if( !Pawn || Pawn->IsA( AVehicle::StaticClass() ) )
+		return;
+	INT Count = Min( Pawn->TauntAnims.Num(), IOSTOUCH_WPN_MAX );
+	DWORD Hash = 2166136261u;
+	for( INT i=0; i<Count; i++ )
+	{
+		GTauntAnims[i] = Pawn->TauntAnims(i);
+		const FString& Label = Pawn->TauntAnimNames[Min(i,15)];
+		FString Name = Label.Len() ? Label : FString(*GTauntAnims[i]);
+		strncpy( L.astrName[i], appToAnsi(*Name), IOSTOUCH_WPN_NAME - 1 );
+		L.astrName[i][IOSTOUCH_WPN_NAME - 1] = 0;
+		// The first four are orders (point, beckon, halt, cheer), the rest taunts proper.
+		L.aiColour[i] = i < 4 ? IOSTOUCH_WCOL_ELECTRICITY : IOSTOUCH_WCOL_NAPALM;
+		L.aiAmmo[i] = -1;
+		L.ulOwned |= 1u << i;
+		L.ulReady |= 1u << i;
+		Hash = (Hash ^ (DWORD)GTauntAnims[i].GetIndex()) * 16777619u;
+	}
+	L.ctWeapons = Count;
+	L.bValid = Count > 0;
+	L.bCanSelect = Play && Count > 0;
+	L.uList = (Hash ^ 0x5a5a) ? (Hash ^ 0x5a5a) : 1;
+}
+
+// A random voice taunt from the player's voice pack (UnrealGame.TeamVoicePack's numTaunts,
+// MatureTaunt), skipping the mature ones when the player asked for no mature language.
+static void SayVoiceTaunt( USDLViewport* Viewport, APlayerController* PC )
+{
+	APlayerReplicationInfo* PRI = PC ? PC->PlayerReplicationInfo : NULL;
+	UClass* Voice = PRI ? PRI->VoiceType : NULL;
+	UObject* Default = Voice ? Voice->GetDefaultObject() : NULL;
+	UIntProperty* Num = Default ? FindField<UIntProperty>( Voice, TEXT("numTaunts") ) : NULL;
+	if( !Num )
+		return;
+	INT Count = *(INT*)((BYTE*)Default + Num->Offset);
+	UByteProperty* Mature = FindField<UByteProperty>( Voice, TEXT("MatureTaunt") );
+	UBoolProperty* NoMature = FindField<UBoolProperty>( PC->GetClass(), TEXT("bNoMatureLanguage") );
+	UBOOL Clean = NoMature && (*(BITFIELD*)((BYTE*)PC + NoMature->Offset) & NoMature->BitMask);
+	INT Choices[64], Found = 0;
+	for( INT i=0; i<Count && Found<64; i++ )
+		if( !(Clean && Mature && i < Mature->ArrayDim && *((BYTE*)Default + Mature->Offset + i)) )
+			Choices[Found++] = i;
+	if( Found )
+		Viewport->Exec( *FString::Printf( TEXT("SPEECH TAUNT %i"), Choices[appRand() % Found] ), *GLog );
+}
+
+/*-----------------------------------------------------------------------------
+	Cheats: offline matches outside the single player ladder (where cheating
+	would lock the bonus characters). CHEAT held: god mode and every weapon
+	with full ammo (Loaded), again for each new body. The cheat menu's rows
+	(IOSTouch.m's _astrCheatRows) switch UT2004's own cheats; their state is
+	read back from the game each frame.
+-----------------------------------------------------------------------------*/
+
+enum { CHEAT_Fly, CHEAT_Ghost, CHEAT_Invisible, CHEAT_SlowMotion, CHEAT_FreezeBots, CHEAT_BigJump, CHEAT_KillBots, CHEAT_WinMatch };
+
+static const TCHAR* CheatRefusal( APlayerController* PC )
+{
+	if( !PC || !PC->Level || PC->Level->NetMode != NM_Standalone || !PC->Level->Game )
+		return TEXT("Cheats only work in offline matches");
+	if( PC->Level->Game->CurrentGameProfile )
+		return TEXT("No cheats in the ladder: they would lock the bonus characters");
+	if( !PC->Pawn )
+		return TEXT("Cheats work while you're playing");
+	return NULL;
+}
+
+static FLOAT DefaultJumpZ( APawn* Pawn )
+{
+	APawn* Default = Pawn ? Cast<APawn>( Pawn->GetClass()->GetDefaultObject() ) : NULL;
+	return Default ? Default->JumpZ : 420.f;
+}
+
+static unsigned int CheatSwitches( APlayerController* PC )
+{
+	unsigned int On = 0;
+	APawn* Pawn = PC ? PC->Pawn : NULL;
+	if( Pawn && !Pawn->IsA( AVehicle::StaticClass() ) )
+	{
+		if( !Pawn->bCollideWorld )
+			On |= 1u << CHEAT_Ghost;
+		else if( Pawn->Physics == PHYS_Flying )
+			On |= 1u << CHEAT_Fly;
+		if( Pawn->bHidden )
+			On |= 1u << CHEAT_Invisible;
+		if( Pawn->JumpZ > DefaultJumpZ( Pawn ) * 1.5f )
+			On |= 1u << CHEAT_BigJump;
+	}
+	if( PC && PC->Level )
+	{
+		if( PC->Level->TimeDilation < 0.9f )
+			On |= 1u << CHEAT_SlowMotion;
+		if( PC->Level->bPlayersOnly )
+			On |= 1u << CHEAT_FreezeBots;
+	}
+	return On;
+}
+
+static void SwitchCheat( USDLViewport* Viewport, APlayerController* PC, INT Row, UBOOL On )
+{
+	APawn* Pawn = PC->Pawn;
+	switch( Row )
+	{
+		case CHEAT_Fly:			Viewport->Exec( On ? TEXT("FLY") : TEXT("WALK"), *GLog ); break;
+		case CHEAT_Ghost:		Viewport->Exec( On ? TEXT("GHOST") : TEXT("WALK"), *GLog ); break;
+		case CHEAT_Invisible:	Viewport->Exec( On ? TEXT("INVISIBLE 1") : TEXT("INVISIBLE 0"), *GLog ); break;
+		case CHEAT_SlowMotion:	Viewport->Exec( On ? TEXT("SLOMO 0.5") : TEXT("SLOMO 1"), *GLog ); break;
+		// PlayersOnly switches.
+		case CHEAT_FreezeBots:	if( PC->Level && (PC->Level->bPlayersOnly != 0) != (On != 0) ) Viewport->Exec( TEXT("PLAYERSONLY"), *GLog ); break;
+		case CHEAT_BigJump:		if( Pawn ) Viewport->Exec( *FString::Printf( TEXT("SETJUMPZ %f"), DefaultJumpZ( Pawn ) * (On ? 3.f : 1.f) ), *GLog ); break;
+		case CHEAT_KillBots:	if( On ) Viewport->Exec( TEXT("KILLPAWNS"), *GLog ); break;
+		case CHEAT_WinMatch:	if( On ) Viewport->Exec( TEXT("WINMATCH"), *GLog ); break;
+	}
+}
+
+// Every switch of the menu off (CHEAT hidden).
+static void AllCheatsOff( USDLViewport* Viewport, APlayerController* PC )
+{
+	unsigned int On = CheatSwitches( PC );
+	for( INT Row=0; Row<IOSTOUCH_CHEAT_ROWS; Row++ )
+		if( On & (1u << Row) )
+			SwitchCheat( Viewport, PC, Row, 0 );
+}
+
+// The main cheat for the player's current body: god mode on or off, and everything given.
+static void ApplyMainCheat( USDLViewport* Viewport, APlayerController* PC, UBOOL On )
+{
+	if( (PC->bGodMode != 0) != (On != 0) )
+		Viewport->Exec( TEXT("GOD"), *GLog );
+	if( On && PC->Pawn && !PC->Pawn->IsA( AVehicle::StaticClass() ) )
+		Viewport->Exec( TEXT("LOADED"), *GLog );
+}
+
 // A key pressed and let go, as a bound key would be.
 static void TapKey( USDLViewport* Viewport, EInputKey Key )
 {
@@ -218,6 +369,18 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 					((AHUD*)It->GetDefaultObject())->bShowWeaponBar = 0;
 			if( Actor && Actor->myHUD )
 				Actor->myHUD->bShowWeaponBar = 0;
+		}
+		// The kill messages and chat two font sizes larger (ConsoleFontSize 5 is meant for a
+		// monitor). Once only too, the HUD settings can change it.
+		UBOOL FontDefaulted = 0;
+		GConfig->GetBool( TEXT("IOS"), TEXT("HudFont"), FontDefaulted, TEXT("User") );
+		if( !FontDefaulted )
+		{
+			GConfig->SetBool( TEXT("IOS"), TEXT("HudFont"), 1, TEXT("User") );
+			GConfig->SetInt( TEXT("Engine.HUD"), TEXT("ConsoleFontSize"), 3, TEXT("User") );
+			for( TObjectIterator<UClass> It; It; ++It )
+				if( It->IsChildOf( AHUD::StaticClass() ) )
+					((AHUD*)It->GetDefaultObject())->ConsoleFontSize = 3;
 		}
 		PadGyroOff = 1;
 		Client->PadGyro = 0;
@@ -274,7 +437,43 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	Hud.bNoSaves = 1;
 	Hud.bRunOn = 1;		// UT2004 always runs: no run marker
 	Hud.uWorld = (unsigned int)(PTRINT)(PC ? PC->Level : NULL);
+	static char CheatRefusalText[128];
+	const TCHAR* Refusal = Mode == IOSTOUCH_GAMEPLAY ? CheatRefusal( PC ) : TEXT("Cheats work while you're playing");
+	Hud.bCheatAllowed = Refusal == NULL;
+	if( Refusal )
+	{
+		strncpy( CheatRefusalText, appToAnsi( Refusal ), sizeof(CheatRefusalText) - 1 );
+		Hud.strCheatRefusal = CheatRefusalText;
+	}
+	Hud.uCheatSwitches = CheatSwitches( PC );
+
+	IOSTouchWeapons Taunts;
+	ListTaunts( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Mode == IOSTOUCH_GAMEPLAY, Taunts );
+	IOSTouch_SetTaunts( &Taunts );
+
 	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, GIOSPresents );
+
+	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
+	static APawn* CheatPawn = NULL;
+	if( PC && Hud.bCheatAllowed )
+	{
+		if( Requests & (IOSTOUCH_REQ_CHEATON | IOSTOUCH_REQ_CHEATOFF) )
+			ApplyMainCheat( this, PC, (Requests & IOSTOUCH_REQ_CHEATON) != 0 );
+		else if( IOSTouch_CheatOn() && PC->Pawn && PC->Pawn != CheatPawn )
+			ApplyMainCheat( this, PC, 1 );
+		CheatPawn = IOSTouch_CheatOn() ? PC->Pawn : NULL;
+		if( Requests & IOSTOUCH_REQ_CHEATALLOFF )
+			AllCheatsOff( this, PC );
+		if( Requests & IOSTOUCH_REQ_CHEATROW )
+		{
+			unsigned int Rows = IOSTouch_TakeCheatRows(), On = CheatSwitches( PC );
+			for( INT Row=0; Row<IOSTOUCH_CHEAT_ROWS; Row++ )
+				if( Rows & (1u << Row) )
+					SwitchCheat( this, PC, Row, !(On & (1u << Row)) );
+		}
+	}
+	else if( Requests & IOSTOUCH_REQ_CHEATROW )
+		IOSTouch_TakeCheatRows();
 
 	if( Requests & IOSTOUCH_REQ_MENU )
 		TapKey( this, IK_Escape );
@@ -289,9 +488,39 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSTouch_ReadInput( &In );
 	SDL_Joystick* Joystick = USDLClient::VirtualPad ? SDL_GetGamepadJoystick( USDLClient::Gamepad ) : NULL;
 	UBOOL Play = Mode == IOSTOUCH_GAMEPLAY;
+	// DODGE: UT2004 dodges on a movement key tapped twice quickly (PlayerInput's
+	// CheckForDoubleClickMove, from the axes' edges each tick), so the stick taps twice the way
+	// it points, or back when it is in the middle: off, on, off, on, a frame each.
+	static INT DodgeFrames = 0;
+	static FLOAT DodgeX = 0.f, DodgeY = 0.f;
+	static UBOOL WasDodge = 0;
+	UBOOL Dodge = Play && (In.ulButtons & IOSTOUCH_DODGE);
+	if( Dodge && !WasDodge && DodgeFrames == 0 )
+	{
+		FLOAT SX = In.fMoveX, SY = In.fMoveY;
+		DodgeX = DodgeY = 0.f;
+		if( Abs(SX) < 0.25f && Abs(SY) < 0.25f )
+			DodgeY = -1.f;
+		else if( Abs(SY) >= Abs(SX) )
+			DodgeY = SY > 0.f ? 1.f : -1.f;
+		else
+			DodgeX = SX > 0.f ? 1.f : -1.f;
+		DodgeFrames = 4;
+	}
+	WasDodge = Dodge;
+	if( !Play )
+		DodgeFrames = 0;
+
 	if( Joystick )
 	{
 		FLOAT MoveX = Play ? Clamp( In.fMoveX, -1.f, 1.f ) : 0.f, MoveY = Play ? Clamp( In.fMoveY, -1.f, 1.f ) : 0.f;
+		if( DodgeFrames > 0 )
+		{
+			UBOOL Pushed = (DodgeFrames & 1) != 0;
+			MoveX = Pushed ? DodgeX : 0.f;
+			MoveY = Pushed ? DodgeY : 0.f;
+			DodgeFrames--;
+		}
 		SDL_SetJoystickVirtualAxis( Joystick, SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(MoveX * 32767.f) );
 		// The pad's stick is down for +, the overlay's forward is +.
 		SDL_SetJoystickVirtualAxis( Joystick, SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(-MoveY * 32767.f) );
@@ -316,6 +545,15 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 			Exec( TEXT("PREVWEAPON"), *GLog );
 		WasNext = Next;
 		WasPrev = Prev;
+
+		// TAUNT tapped: a voice taunt; the taunt wheel's pick: that move.
+		static UBOOL WasTaunt = 0;
+		UBOOL TauntTap = (In.ulButtons & IOSTOUCH_TAUNT) != 0;
+		if( TauntTap && !WasTaunt )
+			SayVoiceTaunt( this, PC );
+		WasTaunt = TauntTap;
+		if( In.iTaunt >= 0 && In.iTaunt < Taunts.ctWeapons )
+			Exec( *FString::Printf( TEXT("TAUNT %s"), *GTauntAnims[In.iTaunt] ), *GLog );
 
 		if( In.iSelectWeapon >= 0 && In.iSelectWeapon < Weapons.ctWeapons && In.iSelectWeapon != LastPick && GWheelClasses[In.iSelectWeapon] )
 			Exec( *FString::Printf( TEXT("GETWEAPON %s"), GWheelClasses[In.iSelectWeapon]->GetPathName() ), *GLog );

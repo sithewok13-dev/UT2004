@@ -104,7 +104,9 @@ enum {
   IOSTOUCH_CROUCH     = 1 << 3,
   IOSTOUCH_NEXTWEAPON = 1 << 4,
   IOSTOUCH_PREVWEAPON = 1 << 5,
-  IOSTOUCH_NUMBUTTONS = 6
+  IOSTOUCH_DODGE      = 1 << 6, /* (UT2004) DODGE: a dodge the way the stick points */
+  IOSTOUCH_TAUNT      = 1 << 7, /* (UT2004) TAUNT tapped: a voice taunt */
+  IOSTOUCH_NUMBUTTONS = 8
 };
 typedef struct IOSTouchInput {
   float fMoveX;           /* move stick: -1..1, right is + */
@@ -114,6 +116,7 @@ typedef struct IOSTouchInput {
   int iSelectWeapon;      /* -1 none, else the wheel's pick (an index into IOSTouchWeapons' list):
                              reported for two reads, then -1 for at least one, never in a read with
                              NEXT/PREV or the read after one */
+  int iTaunt;             /* (UT2004) -1 none, else the taunt wheel's pick (an index into IOSTouch_SetTaunts' list) */
 } IOSTouchInput;
 
 /* The weapon wheel: what the player has, as the game tells it every frame
@@ -211,6 +214,11 @@ void IOSTouch_TakeGyro(float *pfYaw, float *pfPitch);
    wheel. A wheel open while the game couldn't take a pick (or whose list
    changed) closes, picking nothing. */
 void IOSTouch_SetWeapons(const IOSTouchWeapons *pw);
+/* (UT2004) The taunt wheel's list, every frame as the weapons': TAUNT held or
+   slid opens it like the weapon wheel; the pick comes in IOSTouchInput.iTaunt.
+   Its icons are asked for as the weapons' are, as bits IOSTOUCH_WPN_MAX and
+   up of IOSTouch_WantedIcons (IOSTouch_SetWeaponIcon with the same number). */
+void IOSTouch_SetTaunts(const IOSTouchWeapons *pt);
 /* Whether the weapon wheel (or the cheat's list of levels) is open in a
    level being played: the game holds still (as under the menu: game sounds
    pause, the music plays on, no "Paused") */
@@ -225,7 +233,7 @@ int IOSTouch_TakeLevelPick(void);
    switches, one row each; independent of the main cheat. Its rows (names and
    what they do), whether it's open, a row tapped (the view, the rig), and
    the rows the game is to switch (bit i: row i) once IOSTOUCH_REQ_CHEATROW comes */
-#define IOSTOUCH_CHEAT_ROWS 6
+#define IOSTOUCH_CHEAT_ROWS 8
 const char *IOSTouch_CheatRowName(int iRow);
 const char *IOSTouch_CheatRowInfo(int iRow);
 int IOSTouch_CheatMenuOpen(void);
