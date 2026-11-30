@@ -222,10 +222,108 @@ static void ListTaunts( APawn* Pawn, UBOOL Play, IOSTouchWeapons& L )
 		L.ulReady |= 1u << i;
 		Hash = (Hash ^ (DWORD)GTauntAnims[i].GetIndex()) * 16777619u;
 	}
+	// Another character with the same moves still needs its own icons.
+	Hash = (Hash ^ (DWORD)(PTRINT)Pawn->Mesh) * 16777619u;
 	L.ctWeapons = Count;
 	L.bValid = Count > 0;
 	L.bCanSelect = Play && Count > 0;
 	L.uList = (Hash ^ 0x5a5a) ? (Hash ^ 0x5a5a) : 1;
+}
+
+// The taunt wheel's icons the overlay asked for (bit i: taunt i), drawn by IOSRenderTauntIcons
+// during the next frame's rendering; for whose mesh they were drawn.
+static DWORD GTauntIconsWanted = 0;
+
+extern "C" int IOSReadRenderTarget( FRenderInterface* RI, FRenderTarget* Target, BYTE* RGBA );
+
+// Each taunt wanted: a copy of the player's character (mesh and skins, unlit) posed half way
+// through the taunt, seen three quarters from the front, drawn into a render target as the
+// shadow projectors draw, read back, its empty margins cut off. Anything that fails leaves the
+// slice with its name.
+extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
+{
+	guard(IOSRenderTauntIcons);
+	if( !GTauntIconsWanted )
+		return;
+	APawn* Pawn = Viewport->Actor ? Viewport->Actor->Pawn : NULL;
+	if( !Pawn || Pawn->IsA( AVehicle::StaticClass() ) || !Pawn->Mesh || !Pawn->Mesh->IsA( USkeletalMesh::StaticClass() ) )
+		return;
+	DWORD Wanted = GTauntIconsWanted;
+	GTauntIconsWanted = 0;
+
+	static UClass* IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
+	ULevel* Level = Pawn->GetLevel();
+	AActor* Icon = IconClass && Level ? Level->SpawnActor( IconClass, NAME_None, Pawn->Location, FRotator(0,0,0), NULL, 1 ) : NULL;
+	USkeletalMeshInstance* Instance = NULL;
+	if( Icon )
+	{
+		Icon->SetDrawType( DT_Mesh );
+		Icon->Mesh = Pawn->Mesh;
+		Icon->Skins = Pawn->Skins;
+		Icon->DrawScale = Pawn->DrawScale;
+		Icon->DrawScale3D = Pawn->DrawScale3D;
+		Icon->PrePivot = Pawn->PrePivot;
+		Icon->bUnlit = 1;
+		Icon->bHidden = 0;
+		Instance = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
+	}
+
+	const INT Size = IOSTOUCH_ICON_MAX;
+	TArray<BYTE> Pixels( Size * Size * 4 ), Cut( Size * Size * 4 );
+	FAuxRenderTarget Target( Size, Size, TEXF_RGBA8 );
+	// Three quarters from the front, the whole body in view (a pawn is about 2 x CollisionHeight tall).
+	FRotator CameraRotation( -1200, 32768 - 5000, 0 );
+	FLOAT Distance = Max( Pawn->CollisionHeight, 30.f ) * 4.4f;
+	FVector CameraLocation = Icon ? Icon->Location - CameraRotation.Vector() * Distance : FVector(0,0,0);
+
+	for( INT i=0; i<IOSTOUCH_WPN_MAX; i++ )
+	{
+		if( !(Wanted & (1u << i)) )
+			continue;
+		UBOOL Drawn = 0;
+		if( Instance && Instance->AnimForcePose( GTauntAnims[i], 0.5f, 0.f, 0 ) )
+		{
+			Instance->LastGTicks = 0;	// a new pose every time, not the one cached this tick
+			RI->PushState();
+			if( RI->SetRenderTarget( &Target ) )
+			{
+				RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
+				FActorSceneNode( Viewport, &Target, Icon, Viewport->Actor, CameraLocation, CameraRotation, 30.f ).Render( RI );
+				Drawn = 1;
+			}
+			RI->PopState();
+			if( Drawn )
+				Drawn = IOSReadRenderTarget( RI, &Target, &Pixels(0) );
+		}
+		INT X0 = Size, Y0 = Size, X1 = -1, Y1 = -1;
+		if( Drawn )
+		{
+			// What was drawn is the character, the black around it goes clear.
+			for( INT Y=0; Y<Size; Y++ )
+				for( INT X=0; X<Size; X++ )
+				{
+					BYTE* P = &Pixels( (Y * Size + X) * 4 );
+					P[3] = (P[0] | P[1] | P[2]) ? 255 : 0;
+					if( P[3] )
+					{
+						X0 = Min( X0, X ); X1 = Max( X1, X );
+						Y0 = Min( Y0, Y ); Y1 = Max( Y1, Y );
+					}
+				}
+		}
+		if( X1 < X0 )
+		{
+			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, NULL, 0, 0 );
+			continue;
+		}
+		INT W = X1 - X0 + 1, H = Y1 - Y0 + 1;
+		for( INT Y=0; Y<H; Y++ )
+			appMemcpy( &Cut( Y * W * 4 ), &Pixels( ((Y0 + Y) * Size + X0) * 4 ), W * 4 );
+		IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, &Cut(0), W, H );
+	}
+	if( Icon )
+		Level->DestroyActor( Icon );
+	unguard;
 }
 
 // A random voice taunt from the player's voice pack (UnrealGame.TeamVoicePack's numTaunts,
@@ -424,10 +522,16 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSTouchWeapons Weapons;
 	ListWeapons( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Weapons );
 	IOSTouch_SetWeapons( &Weapons );
-	// No icons yet: the slices show the weapons' names.
+	// No weapon icons yet: the slices show the weapons' names. The taunts' icons are drawn
+	// during rendering (IOSRenderTauntIcons).
 	for( unsigned int Wanted = IOSTouch_WantedIcons(), i = 0; Wanted; Wanted >>= 1, i++ )
 		if( Wanted & 1 )
-			IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
+		{
+			if( i < IOSTOUCH_WPN_MAX )
+				IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
+			else
+				GTauntIconsWanted |= 1u << (i - IOSTOUCH_WPN_MAX);
+		}
 
 	IOSTouchHud Hud;
 	appMemzero( &Hud, sizeof(Hud) );

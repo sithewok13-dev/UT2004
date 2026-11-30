@@ -271,6 +271,21 @@ static GLint GIOSViewFramebuffer = 0;
 static INT GIOSFramesLogged = 0;
 // Frames shown, for the touch overlay's FPS readout (SDLTouchIOS.cpp).
 extern "C" { unsigned int GIOSPresents = 0; }
+
+// A render target's pixels as RGBA, its top row first (render targets are drawn flipped, the D3D
+// way), for the touch overlay's taunt icons (SDLTouchIOS.cpp). 0 if it has no framebuffer.
+extern "C" int IOSReadRenderTarget(FRenderInterface* InRI,FRenderTarget* Target,BYTE* RGBA)
+{
+	FOpenGLRenderInterface* RI = (FOpenGLRenderInterface*)InRI;
+	FOpenGLTexture* Texture = RI->CacheTexture(Target);
+	if( !Texture || !Texture->Framebuffer )
+		return 0;
+	glBindFramebuffer(GL_FRAMEBUFFER,Texture->Framebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	glReadPixels(0,0,Texture->Width,Texture->Height,GL_RGBA,GL_UNSIGNED_BYTE,RGBA);
+	glBindFramebuffer(GL_FRAMEBUFFER,RI->RenDev->GL.Framebuffer);
+	return 1;
+}
 #endif
 
 UBOOL UOpenGLRenderDevice::InitContext()

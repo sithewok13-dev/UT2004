@@ -11,6 +11,7 @@
 #if __IOS__
 extern "C" void IOSGameHudFrame(float afFrame[4]);
 extern "C" void IOSGameMenuInset(float* Left,float* Right);
+extern "C" void IOSRenderTauntIcons(UViewport* Viewport,FRenderInterface* RI);
 #endif
 extern int QueueScreenShot; // sjs label hack
 //
@@ -1692,6 +1693,12 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 	    RI->SetViewport( Viewport->SizeX * ScaleHUDX, 0, Viewport->SizeX * ScaleHUDX, Viewport->SizeY );
 
 	// Render the HUD and first person weapon.
+
+#if __IOS__
+	// The taunt wheel's icons: the player's character in each taunt, into a render target.
+	if( Viewport->Actor && Viewport->Actor->Pawn )
+		IOSRenderTauntIcons( Viewport, RI );
+#endif
 
 	if( !GIsEditor && (Viewport->Actor && Viewport->Actor->ShowFlags & SHOW_Actors) )
 	{
