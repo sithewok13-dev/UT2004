@@ -5365,26 +5365,45 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       const int w = m->aSlots[i].iWeapon;
       const int iIconSlot = IOSTouch_WheelIconOf(w);
       id image = iIconSlot >= 0 ? aIconImages[iIconSlot][look.iIcon] : nil;
-      if (image) {
-        // (UT2004) a taunt's figure keeps the box's height, and a wide pose (arms or a leg out) may
-        // take up to 2.2 times its width (the slice is that wide there), not shrink to fit it
-        aIconLayers[i][0].frame = bTaunts ? CGRectInset(ri, -ri.size.width * 0.6, 0.0) : ri;
+      if (image && bTaunts) {
+        // (UT2004) the taunt wheel: every move's name the same way in from the rim, on the slice's
+        // middle line (a ring of names), and its figure in the middle of what is left between the
+        // hub and the name, as tall as the icon box and up to 2.2 times as wide (a wide pose)
+        const double th = deg * M_PI / 180.0, ct = cos(th), st = sin(th);
+        const double Rout = R1 + (look.bPopped ? IOSTOUCH_WHEEL_POP : 0.0);
+        UILabel *n = aNameLabels[i];
+        n.text = [NSString stringWithUTF8String:m->aSlots[i].strName];
+        n.numberOfLines = 1;
+        n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold];
+        n.adjustsFontSizeToFitWidth = YES;
+        n.minimumScaleFactor = 0.6;
+        n.textColor = IOSTouch_Colour(look.afText);
+        n.textAlignment = NSTextAlignmentCenter;
+        const double lw = fmin(ceil([n.text sizeWithAttributes:@{ NSFontAttributeName: n.font }].width) + 2.0, 0.42 * (R1 - R0) + 40.0 * f->k);
+        const double lh = ceil(12.0 * f->k * 1.25);
+        // how far the name reaches along the middle line either side of its centre
+        const double lr = 0.5 * (lw * fabs(ct) + lh * fabs(st));
+        const double rL = Rout - 6.0 - lr;
+        n.bounds = CGRectMake(0, 0, lw, lh);
+        n.center = CGPointMake(c.x + rL * ct, c.y - rL * st);
+        n.hidden = NO;
+        // the figure: its box's reach along the middle line, likewise
+        // (as shown: the picture fitted, its shape kept, in a box as tall as the icon's and 2.2 times as wide)
+        const double bh = ri.size.height, bw = bh * IOSTOUCH_WHEEL_ICON_W / IOSTOUCH_WHEEL_ICON_H * 2.2;
+        const double pw = (double)CGImageGetWidth((__bridge CGImageRef)image), ph = (double)CGImageGetHeight((__bridge CGImageRef)image);
+        const double fit = (pw > 0.0 && ph > 0.0) ? fmin(bw / pw, bh / ph) : 0.0;
+        const double iw = fit > 0.0 ? pw * fit : bw, ih = fit > 0.0 ? ph * fit : bh;
+        const double inner = R0 + 4.0, outer = rL - lr - 2.0;
+        const double ir = 0.5 * (iw * fabs(ct) + ih * fabs(st));
+        const double rI = fmax(inner + ir, (inner + outer) * 0.5);
+        aIconLayers[i][0].frame = CGRectMake(c.x + rI * ct - iw * 0.5, c.y - rI * st - ih * 0.5, iw, ih);
         aIconLayers[i][0].contents = image;
         aIconLayers[i][0].hidden = NO;
-        if (bTaunts) {
-          // (UT2004) the move's name under its picture, as wide as the slice allows
-          UILabel *n = aNameLabels[i];
-          n.text = [NSString stringWithUTF8String:m->aSlots[i].strName];
-          n.numberOfLines = 1;
-          n.font = [UIFont systemFontOfSize:11.0 * f->k weight:UIFontWeightSemibold];
-          n.adjustsFontSizeToFitWidth = YES;
-          n.minimumScaleFactor = 0.5;
-          n.textColor = IOSTouch_Colour(look.afText);
-          const double wRow = fmax(ri.size.width * 1.9, 60.0 * f->k);
-          n.bounds = CGRectMake(0, 0, wRow, ceil(11.0 * f->k * 1.3));
-          n.center = CGPointMake(CGRectGetMidX(ri), (rRow.y0 + rRow.y1) * 0.5);
-          n.hidden = NO;
-        }
+      }
+      else if (image) {
+        aIconLayers[i][0].frame = ri;
+        aIconLayers[i][0].contents = image;
+        aIconLayers[i][0].hidden = NO;
       }
       else {
         // no icon (yet): the name
