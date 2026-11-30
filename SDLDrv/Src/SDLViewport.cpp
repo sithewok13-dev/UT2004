@@ -899,7 +899,9 @@ void USDLViewport::SetMouseCapture( UBOOL Capture, UBOOL Clip, UBOOL OnlyFocus )
 //
 // Update input for this viewport.
 //
-enum { TAP_None, TAP_Wait, TAP_WaitRelease, TAP_Press, TAP_PressRelease, TAP_Release };
+// Hold and Scroll, iOS: a finger in a menu presses once it has rested a moment, or scrolls what is
+// under it with wheel notches once it has moved up or down, the way lists scroll on a phone.
+enum { TAP_None, TAP_Wait, TAP_WaitRelease, TAP_Press, TAP_PressRelease, TAP_Release, TAP_Hold, TAP_Scroll };
 
 void USDLViewport::UpdateTap()
 {
@@ -925,6 +927,10 @@ void USDLViewport::UpdateTap()
 		case TAP_Release:
 			CauseInputEvent( IK_LeftMouse, IST_Release );
 			TapState = TAP_None;
+			break;
+		case TAP_Hold:
+			if( appSeconds() - TapDownTime >= 0.15 )
+				TapState = TAP_Press;
 			break;
 	}
 }
@@ -1114,9 +1120,23 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 			DX = DY = 0;
 			if( TapState == TAP_Release )
 				CauseInputEvent( IK_LeftMouse, IST_Release );
+#if __IOS__
+			TapState = TAP_Hold;
+			TapDownTime = appSeconds();
+			TapMoved = TapScroll = 0.f;
+#else
 			TapState = TAP_Wait;
+#endif
 			return;
 		}
+#if __IOS__
+		// Lifted before the press: a tap. After scrolling: nothing.
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && (TapState == TAP_Hold || TapState == TAP_Scroll) )
+		{
+			TapState = TapState == TAP_Hold ? TAP_WaitRelease : TAP_None;
+			return;
+		}
+#endif
 		// Also when the menu closed meanwhile, so the press still comes before its release.
 		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && (TapState == TAP_Wait || TapState == TAP_Press) )
 		{
@@ -1159,6 +1179,33 @@ void USDLViewport::MouseMotionEvent( const SDL_MouseMotionEvent& Event, UBOOL In
 	}
 	if( !InMenu && Client->VJWanted && (Event.which == SDL_TOUCH_MOUSEID || Event.which == SDL_PEN_MOUSEID) )
 		return;
+#if __IOS__
+	// A finger down in a menu that has not pressed yet: moving up or down scrolls what is under it,
+	// one wheel notch per list row, and the pointer stays where the finger went down.
+	if( InMenu && Event.which == SDL_TOUCH_MOUSEID && (TapState == TAP_Hold || TapState == TAP_Scroll) )
+	{
+		if( TapState == TAP_Hold )
+		{
+			TapMoved += Abs( Event.yrel );
+			if( TapMoved < 10.f )
+				return;
+			TapState = TAP_Scroll;
+			TapScroll = 0.f;
+		}
+		// Points, about a list row with the phone's menu fonts.
+		const FLOAT Row = 16.f;
+		TapScroll += Event.yrel;
+		while( Abs( TapScroll ) >= Row )
+		{
+			// The finger going up shows what is further down.
+			EInputKey Key = TapScroll < 0.f ? IK_MouseWheelDown : IK_MouseWheelUp;
+			CauseInputEvent( Key, IST_Press );
+			CauseInputEvent( Key, IST_Release );
+			TapScroll -= TapScroll < 0.f ? -Row : Row;
+		}
+		return;
+	}
+#endif
 	if ((!MouseIsGrabbed) && (Client->IgnoreUngrabbedMouse))
 		return;
 

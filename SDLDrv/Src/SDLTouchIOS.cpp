@@ -126,6 +126,9 @@ static UBOOL InState( UObject* Object, FName State )
 	return Frame && Frame->StateNode && Frame->StateNode->GetFName() == State;
 }
 
+// Frames shown (OpenGLRenderDevice.cpp): the FPS readout counts these, as the input can be read more than once a frame.
+extern "C" unsigned int GIOSPresents;
+
 // Fingers lifted off the screen, counted by MouseButtonEvent.
 DWORD GIOSScreenTaps = 0;
 
@@ -149,7 +152,6 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 {
 	guard(USDLViewport::IOSTouchFrame);
 	USDLClient* Client = GetOuterUSDLClient();
-	static unsigned int FramesDrawn = 0;
 	static UBOOL PadGyroOff = 0;
 	static UBOOL WasNext = 0, WasPrev = 0;
 	static INT LastPick = -1, UseFrames = 0;
@@ -195,8 +197,11 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	{
 		static FName Dead( TEXT("Dead") ), Waiting( TEXT("PlayerWaiting") ), Spectating( TEXT("Spectating") ), WaitingForPawn( TEXT("WaitingForPawn") );
 		UBOOL Playing = Pawn || InState(PC, Dead) || InState(PC, Waiting) || InState(PC, Spectating) || InState(PC, WaitingForPawn);
+		UGameEngine* GameEngine = Cast<UGameEngine>( Client->Engine );
 		if( PC->Level && PC->Level->LevelAction != LEVACT_None )
 			;	// loading, precaching, connecting: the loading screen, no controls
+		else if( GameEngine && (GameEngine->GPendingLevel || PC->GetLevel() == GameEngine->GEntry) )
+			;	// between the menu and the map's loading screen: still the entry level
 		else if( ConsoleOpen )
 			Mode = IOSTOUCH_CONSOLE;
 		else if( PC->Level && PC->Level->Pauser )
@@ -221,7 +226,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	Hud.bNoSaves = 1;
 	Hud.bRunOn = 1;		// UT2004 always runs: no run marker
 	Hud.uWorld = (unsigned int)(PTRINT)(PC ? PC->Level : NULL);
-	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, ++FramesDrawn );
+	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, GIOSPresents );
 
 	if( Requests & IOSTOUCH_REQ_MENU )
 		TapKey( this, IK_Escape );

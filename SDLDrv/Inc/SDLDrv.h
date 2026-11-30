@@ -155,6 +155,9 @@ class USDLViewport : public UViewport
 	UBOOL				TextWanted;
 	// A touch tap in a menu still to be delivered, see UpdateTap.
 	BYTE				TapState;
+	// iOS: when the finger went down, how far it has moved up or down, and the scrolling not yet sent.
+	DOUBLE				TapDownTime;
+	FLOAT				TapMoved, TapScroll;
 	INT					TextToSpeechObject;  // file descriptor for named pipe.
 
 	// Constructor.

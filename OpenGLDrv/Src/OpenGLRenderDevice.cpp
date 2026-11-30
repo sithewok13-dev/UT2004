@@ -269,6 +269,8 @@ void UOpenGLRenderDevice::ResetStateCache()
 // The framebuffer SDL's view drew into when the context was made, in case the window property lacks it.
 static GLint GIOSViewFramebuffer = 0;
 static INT GIOSFramesLogged = 0;
+// Frames shown, for the touch overlay's FPS readout (SDLTouchIOS.cpp).
+extern "C" { unsigned int GIOSPresents = 0; }
 #endif
 
 UBOOL UOpenGLRenderDevice::InitContext()
@@ -801,6 +803,7 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			}
 		}
 		Presents++;
+		GIOSPresents++;
 		if( GpuFence )
 		{
 			GLenum Status = glClientWaitSync(GpuFence,0,0);
