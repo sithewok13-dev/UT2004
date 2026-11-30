@@ -333,10 +333,18 @@ static void RenderCheatIcon( FRenderInterface* RI )
 		IOSTouch_SetCheatIcon( NULL, 0, 0 );
 }
 
-// Each taunt wanted: a copy of the player's character (mesh and skins, unlit) posed half way
-// through the taunt, seen three quarters from the front, drawn into a render target as the
-// shadow projectors draw, read back, its empty margins cut off. Anything that fails leaves the
-// slice with its name.
+// The taunt pictures: Subversa (the owner's pick; UT2004's xplayersl2.upl: HumanFemaleA's
+// NightFemaleA, PlayerSkins' NightFemaleA body and head B) in each taunt, unlit, seen nearly from
+// the front, drawn into a render target as the shadow projectors draw, read back, its empty
+// margins cut off. A taunt she hasn't got (another species') is shown by the player's own
+// character. Each taunt is drawn at TAUNT_FRAMES points through it, one a frame (the skinned mesh
+// is posed and cached once a frame), and the one whose figure spreads widest kept: the move at its
+// most exaggerated. Anything that fails leaves the slice with its name.
+#define TAUNT_FRAMES 6
+static const FLOAT TauntFrames[TAUNT_FRAMES] = { 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f };
+static INT TauntNow = -1, TauntStep = 0, TauntBestW = 0, TauntBestH = 0, TauntBestScore = -1;
+static TArray<BYTE> TauntBest;
+
 extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 {
 	guard(IOSRenderTauntIcons);
@@ -345,28 +353,32 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	if( GCheatIconWanted )
 		RenderCheatIcon( RI );
 	if( !GTauntIconsWanted )
+	{
+		TauntNow = -1;
 		return;
+	}
 	APawn* Pawn = Viewport->Actor ? Viewport->Actor->Pawn : NULL;
 	if( !Pawn || Pawn->IsA( AVehicle::StaticClass() ) || !Pawn->Mesh || !Pawn->Mesh->IsA( USkeletalMesh::StaticClass() ) )
 		return;
-	// One a frame: the skinned mesh is posed and cached once per frame (its revision follows the
-	// tick), so every taunt drawn in the same frame came out in the first one's pose.
-	DWORD Wanted = GTauntIconsWanted & (~GTauntIconsWanted + 1);
-	GTauntIconsWanted &= ~Wanted;
-	INT WantedTaunt = 0;
-	while( WantedTaunt < 31 && !(Wanted & (1u << WantedTaunt)) )
-		WantedTaunt++;
+	// The lowest taunt still wanted; a fresh start if it is another than the last frame's.
+	INT Taunt = 0;
+	while( Taunt < 31 && !(GTauntIconsWanted & (1u << Taunt)) )
+		Taunt++;
+	if( Taunt != TauntNow )
+	{
+		TauntNow = Taunt;
+		TauntStep = 0;
+		TauntBestScore = -1;
+	}
 
 	static UClass* IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
+	static UMesh* Model = Cast<UMesh>( UObject::StaticLoadObject( UMesh::StaticClass(), NULL, TEXT("HumanFemaleA.NightFemaleA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	static UMaterial* ModelBody = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleABodyA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	static UMaterial* ModelFace = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleAHeadB"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
 	ULevel* Level = Pawn->GetLevel();
 	AActor* Icon = IconClass && Level ? Level->SpawnActor( IconClass, NAME_None, Pawn->Location, FRotator(0,0,0), NULL, 1 ) : NULL;
 	USkeletalMeshInstance* Instance = NULL;
-	// The owner's pick for the pictures: Lauren (UT2004's xplayersl2.upl), whose human moves
-	// are the human characters' own; any other character's moves are shown by the player's own
-	// character instead.
-	static UMesh* Lauren = Cast<UMesh>( UObject::StaticLoadObject( UMesh::StaticClass(), NULL, TEXT("HumanFemaleA.MercFemaleC"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
-	static UMaterial* LaurenBody = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.MercFemaleCBodyA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
-	static UMaterial* LaurenFace = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.MercFemaleCHeadA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	FLOAT Frame = TauntFrames[TauntStep];
 	if( Icon )
 	{
 		Icon->SetDrawType( DT_Mesh );
@@ -377,64 +389,75 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 		Icon->bHidden = 0;
 		for( INT Try=0; Try<2 && !Instance; Try++ )
 		{
-			UBOOL UseLauren = Try == 0 && Lauren && Lauren->IsA( USkeletalMesh::StaticClass() ) && LaurenBody && LaurenFace;
-			if( Try == 0 && !UseLauren )
+			UBOOL UseModel = Try == 0 && Model && Model->IsA( USkeletalMesh::StaticClass() ) && ModelBody && ModelFace;
+			if( Try == 0 && !UseModel )
 				continue;
-			Icon->Mesh = UseLauren ? Lauren : Pawn->Mesh;
+			Icon->Mesh = UseModel ? Model : Pawn->Mesh;
 			Icon->Skins.Empty();
-			if( UseLauren )
+			if( UseModel )
 			{
-				Icon->Skins.AddItem( LaurenBody );
-				Icon->Skins.AddItem( LaurenFace );
+				Icon->Skins.AddItem( ModelBody );
+				Icon->Skins.AddItem( ModelFace );
 			}
 			else
 				Icon->Skins = Pawn->Skins;
-			USkeletalMeshInstance* Try1 = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
+			USkeletalMeshInstance* Candidate = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
 			// A new instance has no animations linked yet: a pose would find its sequence but show the
 			// reference pose.
-			if( Try1 )
-				Try1->ActualizeAnimLinkups();
-			// Lauren only if she has this taunt (a human's).
-			if( Try1 && (!UseLauren || Try1->AnimForcePose( GTauntAnims[WantedTaunt], 0.5f, 0.f, 0 )) )
-				Instance = Try1;
+			if( Candidate )
+				Candidate->ActualizeAnimLinkups();
+			if( Candidate && Candidate->AnimForcePose( GTauntAnims[Taunt], Frame, 0.f, 0 ) )
+				Instance = Candidate;
 		}
 	}
 
 	const INT Size = IOSTOUCH_ICON_MAX;
 	TArray<BYTE> Pixels( Size * Size * 4 ), Cut;
 	FAuxRenderTarget Target( Size, Size, TEXF_RGBA8 );
-	// Three quarters from the front, the whole body in view (a pawn is about 2 x CollisionHeight tall).
-	FRotator CameraRotation( -1200, 32768 - 5000, 0 );
-	FLOAT Distance = Max( Pawn->CollisionHeight, 30.f ) * 4.4f;
+	// Nearly from the front, a little from above, the whole body in view (a pawn is about
+	// 2 x CollisionHeight tall, and the arms reach out).
+	FRotator CameraRotation( -1000, 32768 - 2200, 0 );
+	FLOAT Distance = Max( Pawn->CollisionHeight, 30.f ) * 4.8f;
 	FVector CameraLocation = Icon ? Icon->Location - CameraRotation.Vector() * Distance : FVector(0,0,0);
-
-	for( INT i=0; i<IOSTOUCH_WPN_MAX; i++ )
+	UBOOL Drawn = 0;
+	if( Instance )
 	{
-		if( !(Wanted & (1u << i)) )
-			continue;
-		UBOOL Drawn = 0;
-		if( Instance && Instance->AnimForcePose( GTauntAnims[i], 0.5f, 0.f, 0 ) )
+		Instance->LastGTicks = 0;	// a new pose, not the one cached this tick
+		RI->PushState();
+		if( RI->SetRenderTarget( &Target ) )
 		{
-			Instance->LastGTicks = 0;	// a new pose every time, not the one cached this tick
-			RI->PushState();
-			if( RI->SetRenderTarget( &Target ) )
-			{
-				RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
-				FActorSceneNode( Viewport, &Target, Icon, Viewport->Actor, CameraLocation, CameraRotation, 30.f ).Render( RI );
-				Drawn = 1;
-			}
-			RI->PopState();
-			if( Drawn )
-				Drawn = IOSReadRenderTarget( RI, &Target, &Pixels(0) );
+			RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
+			FActorSceneNode( Viewport, &Target, Icon, Viewport->Actor, CameraLocation, CameraRotation, 30.f ).Render( RI );
+			Drawn = 1;
 		}
-		INT W, H;
-		if( Drawn && CutIcon( Pixels, Size, Size, Cut, W, H ) )
-			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, &Cut(0), W, H );
-		else
-			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, NULL, 0, 0 );
+		RI->PopState();
+		if( Drawn )
+			Drawn = IOSReadRenderTarget( RI, &Target, &Pixels(0) );
+	}
+	INT W, H;
+	if( Drawn && CutIcon( Pixels, Size, Size, Cut, W, H ) )
+	{
+		// The widest spread wins (a tall standing figure gets nothing for its height alone).
+		INT Score = W * 4 + H;
+		if( Score > TauntBestScore )
+		{
+			TauntBestScore = Score;
+			TauntBestW = W;
+			TauntBestH = H;
+			TauntBest = Cut;
+		}
 	}
 	if( Icon )
 		Level->DestroyActor( Icon );
+	if( ++TauntStep >= TAUNT_FRAMES || !Instance )
+	{
+		if( TauntBestScore >= 0 )
+			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + Taunt, &TauntBest(0), TauntBestW, TauntBestH );
+		else
+			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + Taunt, NULL, 0, 0 );
+		GTauntIconsWanted &= ~(1u << Taunt);
+		TauntNow = -1;
+	}
 	unguard;
 }
 
