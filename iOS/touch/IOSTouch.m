@@ -2467,9 +2467,10 @@ void IOSTouch_SetWeaponIcon(int iWeapon, const unsigned char *pubRGBA, int iWidt
 // of the stretch of its slice's middle line where it fits; a slice without a
 // count centres its icon in the block. A slice that pops out takes its block
 // out IOSTOUCH_WHEEL_POP_SHIFT, the icon IOSTOUCH_WHEEL_POP_ICON as big.
-// (UT2004) the taunt wheel's pictures are of a standing character: taller than wide
-#define IOSTOUCH_WHEEL_ICON_W (_pWheelList == &_tauntList ? 52.0 : 46.0)
-#define IOSTOUCH_WHEEL_ICON_H (_pWheelList == &_tauntList ? 78.0 : 30.0)
+// (UT2004) the taunt wheel's pictures are of a whole standing character: tall and narrow, as
+// long as the ring is deep
+#define IOSTOUCH_WHEEL_ICON_W (_pWheelList == &_tauntList ? 46.0 : 46.0)
+#define IOSTOUCH_WHEEL_ICON_H (_pWheelList == &_tauntList ? 100.0 : 30.0)
 #define IOSTOUCH_WHEEL_ROW_GAP 2.0
 #define IOSTOUCH_WHEEL_AMMO_FONT 11.0 // (UT2004: 9 in the DOOM port; larger on a phone)
 #define IOSTOUCH_WHEEL_AMMO_INK 0.705
