@@ -5366,7 +5366,9 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       const int iIconSlot = IOSTouch_WheelIconOf(w);
       id image = iIconSlot >= 0 ? aIconImages[iIconSlot][look.iIcon] : nil;
       if (image) {
-        aIconLayers[i][0].frame = ri;
+        // (UT2004) a taunt's figure keeps the box's height, and a wide pose (arms or a leg out) may
+        // take up to 2.2 times its width (the slice is that wide there), not shrink to fit it
+        aIconLayers[i][0].frame = bTaunts ? CGRectInset(ri, -ri.size.width * 0.6, 0.0) : ri;
         aIconLayers[i][0].contents = image;
         aIconLayers[i][0].hidden = NO;
         if (bTaunts) {

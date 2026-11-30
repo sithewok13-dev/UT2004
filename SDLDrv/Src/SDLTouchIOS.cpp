@@ -338,13 +338,16 @@ static void RenderCheatIcon( FRenderInterface* RI )
 // NightFemaleA, PlayerSkins' NightFemaleA body and head B) in each taunt, unlit, seen nearly from
 // the front, drawn into a render target as the shadow projectors draw, read back, its empty
 // margins cut off. A taunt she hasn't got (another species') is shown by the player's own
-// character. Each taunt is drawn at TAUNT_FRAMES points through it, one a frame (the skinned mesh
-// is posed and cached once a frame), and the one whose figure spreads widest kept: the move at its
-// most exaggerated. Anything that fails leaves the slice with its name.
-#define TAUNT_FRAMES 6
-static const FLOAT TauntFrames[TAUNT_FRAMES] = { 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f };
+// character. Each taunt is drawn at its start and then at TAUNT_FRAMES points through it, one a
+// frame (the skinned mesh is posed and cached once a frame), and the one whose silhouette differs
+// most from the start's kept: the move at its most exaggerated (the arm furthest out, the body bent
+// furthest), not merely the widest figure. Seen three-quarters on, so an arm pointing or beckoning
+// toward the camera still shows; the pelvic thrust and the ass smack nearly from the front, which
+// shows them best. Anything that fails leaves the slice with its name.
+#define TAUNT_FRAMES 12
+static const FLOAT TauntFrames[TAUNT_FRAMES + 1] = { 0.f, 0.08f, 0.16f, 0.24f, 0.32f, 0.40f, 0.48f, 0.56f, 0.64f, 0.72f, 0.80f, 0.88f, 0.95f };
 static INT TauntNow = -1, TauntStep = 0, TauntBestW = 0, TauntBestH = 0, TauntBestScore = -1;
-static TArray<BYTE> TauntBest;
+static TArray<BYTE> TauntBest, TauntRest; // the kept picture; the start's silhouette (a byte a pixel)
 
 extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 {
@@ -419,7 +422,9 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	// 2 x CollisionHeight tall, and the arms reach out), filling as much of the picture as it can;
 	// the picture is cut to the figure after.
 	FLOAT Half = Max( Pawn->CollisionHeight, 30.f );
-	FRotator CameraRotation( -1000, 32768 - 2200, 0 );
+	FString Seq = FString( *GTauntAnims[Taunt] ).Caps();
+	const UBOOL bFront = appStrstr( *Seq, TEXT("THRUST") ) || appStrstr( *Seq, TEXT("SMACK") );
+	FRotator CameraRotation( -1000, 32768 - (bFront ? 2200 : 5500), 0 );
 	FLOAT Distance = Half * 4.3f;
 	FVector CameraLocation = Icon ? Icon->Location - CameraRotation.Vector() * Distance : FVector(0,0,0);
 	UBOOL Drawn = 0;
@@ -438,10 +443,28 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 			Drawn = IOSReadRenderTarget( RI, &Target, &Pixels(0) );
 	}
 	INT W, H;
+	// The silhouette before CutIcon moves it: the figure stands in the same place every frame.
+	INT Differs = 0;
+	if( Drawn )
+	{
+		if( TauntStep == 0 )
+		{
+			TauntRest.Empty();
+			TauntRest.Add( Size * Size );
+		}
+		for( INT p=0; p<Size*Size; p++ )
+		{
+			BYTE In = (Pixels(p*4) | Pixels(p*4+1) | Pixels(p*4+2)) ? 1 : 0;
+			if( TauntStep == 0 )
+				TauntRest(p) = In;
+			else if( TauntRest.Num() == Size*Size && In != TauntRest(p) )
+				Differs++;
+		}
+	}
 	if( Drawn && CutIcon( Pixels, Size, Size, Cut, W, H ) )
 	{
-		// The widest spread wins (a tall standing figure gets nothing for its height alone).
-		INT Score = W * 4 + H;
+		// The most changed from the start wins (the start itself only if nothing else draws).
+		INT Score = TauntStep == 0 ? 0 : 1 + Differs;
 		if( Score > TauntBestScore )
 		{
 			TauntBestScore = Score;
@@ -452,7 +475,7 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	}
 	if( Icon )
 		Level->DestroyActor( Icon );
-	if( ++TauntStep >= TAUNT_FRAMES || !Instance )
+	if( ++TauntStep > TAUNT_FRAMES || !Instance )
 	{
 		if( TauntBestScore >= 0 )
 			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + Taunt, &TauntBest(0), TauntBestW, TauntBestH );

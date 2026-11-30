@@ -1257,8 +1257,9 @@ void USDLViewport::MouseMotionEvent( const SDL_MouseMotionEvent& Event, UBOOL In
 		TapScroll += TapScrollAcross ? Event.xrel : Event.yrel;
 		while( Abs( TapScroll ) >= Row )
 		{
-			// The finger going up (or left) shows what is further on.
-			EInputKey Key = TapScroll < 0.f ? IK_MouseWheelDown : IK_MouseWheelUp;
+			// The finger going up shows what is further down; going left, what is further right
+			// (the bot page's character strip takes a wheel notch up as a step right).
+			EInputKey Key = (TapScroll < 0.f) != (TapScrollAcross != 0) ? IK_MouseWheelDown : IK_MouseWheelUp;
 			CauseInputEvent( Key, IST_Press );
 			CauseInputEvent( Key, IST_Release );
 			TapScroll -= TapScroll < 0.f ? -Row : Row;
