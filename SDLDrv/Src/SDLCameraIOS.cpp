@@ -118,7 +118,7 @@ static FVector Dir( FLOAT YawRad, FLOAT PitchRad )
 	return FVector( appCos(PitchRad) * appCos(YawRad), appCos(PitchRad) * appSin(YawRad), appSin(PitchRad) );
 }
 
-static FRotator Look( const FVector& Direction )
+static FRotator Look( FVector Direction )
 {
 	return Direction.Rotation();
 }
