@@ -349,26 +349,51 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	// tick), so every taunt drawn in the same frame came out in the first one's pose.
 	DWORD Wanted = GTauntIconsWanted & (~GTauntIconsWanted + 1);
 	GTauntIconsWanted &= ~Wanted;
+	INT WantedTaunt = 0;
+	while( WantedTaunt < 31 && !(Wanted & (1u << WantedTaunt)) )
+		WantedTaunt++;
 
 	static UClass* IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
 	ULevel* Level = Pawn->GetLevel();
 	AActor* Icon = IconClass && Level ? Level->SpawnActor( IconClass, NAME_None, Pawn->Location, FRotator(0,0,0), NULL, 1 ) : NULL;
 	USkeletalMeshInstance* Instance = NULL;
+	// The owner's pick for the pictures: Lauren (UT2004's xplayersl2.upl), whose human moves
+	// are the human characters' own; any other character's moves are shown by the player's own
+	// character instead.
+	static UMesh* Lauren = Cast<UMesh>( UObject::StaticLoadObject( UMesh::StaticClass(), NULL, TEXT("HumanFemaleA.MercFemaleC"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	static UMaterial* LaurenBody = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.MercFemaleCBodyA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	static UMaterial* LaurenFace = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.MercFemaleCHeadA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
 	if( Icon )
 	{
 		Icon->SetDrawType( DT_Mesh );
-		Icon->Mesh = Pawn->Mesh;
-		Icon->Skins = Pawn->Skins;
 		Icon->DrawScale = Pawn->DrawScale;
 		Icon->DrawScale3D = Pawn->DrawScale3D;
 		Icon->PrePivot = Pawn->PrePivot;
 		Icon->bUnlit = 1;
 		Icon->bHidden = 0;
-		Instance = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
-		// A new instance has no animations linked yet: a pose would find its sequence but show the
-		// reference pose (all the icons the same).
-		if( Instance )
-			Instance->ActualizeAnimLinkups();
+		for( INT Try=0; Try<2 && !Instance; Try++ )
+		{
+			UBOOL UseLauren = Try == 0 && Lauren && Lauren->IsA( USkeletalMesh::StaticClass() ) && LaurenBody && LaurenFace;
+			if( Try == 0 && !UseLauren )
+				continue;
+			Icon->Mesh = UseLauren ? Lauren : Pawn->Mesh;
+			Icon->Skins.Empty();
+			if( UseLauren )
+			{
+				Icon->Skins.AddItem( LaurenBody );
+				Icon->Skins.AddItem( LaurenFace );
+			}
+			else
+				Icon->Skins = Pawn->Skins;
+			USkeletalMeshInstance* Try1 = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
+			// A new instance has no animations linked yet: a pose would find its sequence but show the
+			// reference pose.
+			if( Try1 )
+				Try1->ActualizeAnimLinkups();
+			// Lauren only if she has this taunt (a human's).
+			if( Try1 && (!UseLauren || Try1->AnimForcePose( GTauntAnims[WantedTaunt], 0.5f, 0.f, 0 )) )
+				Instance = Try1;
+		}
 	}
 
 	const INT Size = IOSTOUCH_ICON_MAX;
