@@ -263,6 +263,31 @@ static UBOOL CutIcon( TArray<BYTE>& Pixels, INT Width, INT Height, TArray<BYTE>&
 
 extern "C" int IOSReadRenderTarget( FRenderInterface* RI, FRenderTarget* Target, BYTE* RGBA );
 
+// A part of a material (Box, in texels) drawn into a render target as big as an icon may be,
+// its shape kept, read back and cut. 0 if nothing came out.
+static UBOOL RenderTileIcon( FRenderInterface* RI, UMaterial* Material, const FIntBox& Box, TArray<BYTE>& Cut, INT& CW, INT& CH )
+{
+	INT BoxW = Abs( Box.X2 - Box.X1 ), BoxH = Abs( Box.Y2 - Box.Y1 );
+	if( !Material || BoxW <= 0 || BoxH <= 0 )
+		return 0;
+	FLOAT Scale = Min( (FLOAT)IOSTOUCH_ICON_MAX / BoxW, (FLOAT)IOSTOUCH_ICON_MAX / BoxH );
+	INT W = Clamp( appRound( BoxW * Scale ), 1, IOSTOUCH_ICON_MAX ), H = Clamp( appRound( BoxH * Scale ), 1, IOSTOUCH_ICON_MAX );
+	FAuxRenderTarget Target( W, H, TEXF_RGBA8 );
+	TArray<BYTE> Pixels( W * H * 4 );
+	RI->PushState();
+	UBOOL Drawn = 0;
+	if( RI->SetRenderTarget( &Target ) )
+	{
+		RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
+		FCanvasUtil Canvas( &Target, RI );
+		Canvas.DrawTile( 0, 0, W, H, Box.X1, Box.Y1, Box.X2, Box.Y2, 0.f, Material, FColor(255,255,255,255) );
+		Canvas.Flush();
+		Drawn = 1;
+	}
+	RI->PopState();
+	return Drawn && IOSReadRenderTarget( RI, &Target, &Pixels(0) ) && CutIcon( Pixels, W, H, Cut, CW, CH );
+}
+
 // The weapon wheel's icons: each weapon's HUD picture (its IconMaterial within IconCoords, the
 // weapon bar's art), drawn into a render target so any texture format comes out as RGBA.
 static void RenderWeaponIcons( FRenderInterface* RI )
@@ -277,35 +302,31 @@ static void RenderWeaponIcons( FRenderInterface* RI )
 		UMaterial* Material = Default ? Default->IconMaterial : NULL;
 		FIntBox Box = Default ? Default->IconCoords : FIntBox();
 		INT BoxW = Abs( Box.X2 - Box.X1 ), BoxH = Abs( Box.Y2 - Box.Y1 );
-		UBOOL Done = 0;
-		if( Material && BoxW > 0 && BoxH > 0 )
-		{
-			// The box scaled to fit the icon size, its shape kept.
-			FLOAT Scale = Min( (FLOAT)IOSTOUCH_ICON_MAX / BoxW, (FLOAT)IOSTOUCH_ICON_MAX / BoxH );
-			INT W = Clamp( appRound( BoxW * Scale ), 1, IOSTOUCH_ICON_MAX ), H = Clamp( appRound( BoxH * Scale ), 1, IOSTOUCH_ICON_MAX );
-			FAuxRenderTarget Target( W, H, TEXF_RGBA8 );
-			TArray<BYTE> Pixels( W * H * 4 ), Cut;
-			RI->PushState();
-			UBOOL Drawn = 0;
-			if( RI->SetRenderTarget( &Target ) )
-			{
-				RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
-				FCanvasUtil Canvas( &Target, RI );
-				Canvas.DrawTile( 0, 0, W, H, Box.X1, Box.Y1, Box.X2, Box.Y2, 0.f, Material, FColor(255,255,255,255) );
-				Canvas.Flush();
-				Drawn = 1;
-			}
-			RI->PopState();
-			INT CW, CH;
-			if( Drawn && IOSReadRenderTarget( RI, &Target, &Pixels(0) ) && CutIcon( Pixels, W, H, Cut, CW, CH ) )
-			{
-				IOSTouch_SetWeaponIcon( i, &Cut(0), CW, CH );
-				Done = 1;
-			}
-		}
-		if( !Done )
+		TArray<BYTE> Cut;
+		INT CW, CH;
+		if( RenderTileIcon( RI, Material, Box, Cut, CW, CH ) )
+			IOSTouch_SetWeaponIcon( i, &Cut(0), CW, CH );
+		else
 			IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
 	}
+}
+
+// CHEAT's picture: the Double Damage amplifier from the HUD (HudCDeathmatch's UDamageIcon), in
+// its purple while the cheat is on; the overlay greys it while off.
+static UBOOL GCheatIconWanted = 0;
+
+static void RenderCheatIcon( FRenderInterface* RI )
+{
+	GCheatIconWanted = 0;
+	UMaterial* Material = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("HudContent.Generic.HUD"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	FIntBox Box;
+	Box.X1 = 0; Box.Y1 = 164; Box.X2 = 73; Box.Y2 = 246;
+	TArray<BYTE> Cut;
+	INT W, H;
+	if( RenderTileIcon( RI, Material, Box, Cut, W, H ) )
+		IOSTouch_SetCheatIcon( &Cut(0), W, H );
+	else
+		IOSTouch_SetCheatIcon( NULL, 0, 0 );
 }
 
 // Each taunt wanted: a copy of the player's character (mesh and skins, unlit) posed half way
@@ -317,6 +338,8 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	guard(IOSRenderTauntIcons);
 	if( GWeaponIconsWanted )
 		RenderWeaponIcons( RI );
+	if( GCheatIconWanted )
+		RenderCheatIcon( RI );
 	if( !GTauntIconsWanted )
 		return;
 	APawn* Pawn = Viewport->Actor ? Viewport->Actor->Pawn : NULL;
@@ -581,6 +604,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	ListWeapons( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Weapons );
 	IOSTouch_SetWeapons( &Weapons );
 	// The icons are drawn during rendering (IOSRenderTauntIcons).
+	if( IOSTouch_WantsCheatIcon() )
+		GCheatIconWanted = 1;
 	for( unsigned int Wanted = IOSTouch_WantedIcons(), i = 0; Wanted; Wanted >>= 1, i++ )
 		if( Wanted & 1 )
 		{
@@ -620,6 +645,13 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	{
 		if( Requests & (IOSTOUCH_REQ_CHEATON | IOSTOUCH_REQ_CHEATOFF) )
 			ApplyMainCheat( this, PC, (Requests & IOSTOUCH_REQ_CHEATON) != 0 );
+		// On, with the announcer's "Godlike!" (the reward announcer's own voice); off is silent.
+		if( (Requests & IOSTOUCH_REQ_CHEATON) && Client->Engine && Client->Engine->Audio )
+		{
+			USound* Godlike = Cast<USound>( UObject::StaticLoadObject( USound::StaticClass(), NULL, TEXT("AnnouncerMale2K4.GodLike"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+			if( Godlike )
+				Client->Engine->Audio->PlaySound( PC, PC->GetIndex() * 16 + SLOT_Talk * 2, Godlike, PC->Location, 1.f, 100000.f, 1.f, SF_No3D, 0.f );
+		}
 		else if( IOSTouch_CheatOn() && PC->Pawn && PC->Pawn != CheatPawn )
 			ApplyMainCheat( this, PC, 1 );
 		CheatPawn = IOSTouch_CheatOn() ? PC->Pawn : NULL;
