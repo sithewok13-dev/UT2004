@@ -74,6 +74,7 @@ typedef struct IOSTouchHud {
   float afHudFrame[4]; /* (filled by the overlay: IOSTouch_GetHudFrame) */
   float fBarTop;       /* the HUD CLASSIC: the top of DOOM's status bar, a fraction of the screen's
                           height from the top (0: none shows); FIRE and its arc keep above it */
+  int bCameraAllowed;  /* (UT2004) CAMERA works here: an offline match being played (the ladder too; the cheat isn't) */
 } IOSTouchHud;
 
 /* What the player asked for, carried out by the game (IOSTouch_Update's result) */

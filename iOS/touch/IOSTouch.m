@@ -1386,7 +1386,7 @@ static int IOSTouch_IsShown(int button)
   if (_iMode == IOSTOUCH_GAMEPLAY && IOSCamera_Stage()) return 0; // (a selfie, Action Freeze, the cinematic burst)
   if (button == BTN_JUMP) return _hud.bValid && _hud.bCanJump;
   if (button == BTN_CROUCH) return _hud.bValid && _hud.bCanCrouch;
-  if (button == BTN_CAMERA) return _bShowCamera && _hud.bCheatAllowed;
+  if (button == BTN_CAMERA) return _bShowCamera && _hud.bCameraAllowed; // (UT2004: the ladder too, where the cheat isn't)
   if (button == BTN_QUICKSAVE || button == BTN_QUICKLOAD) return !_hud.bNoSaves;
   if (button == BTN_CHEAT) return _bShowCheat;
   if (button == BTN_DODGE) return _bShowDodge && _hud.bValid;

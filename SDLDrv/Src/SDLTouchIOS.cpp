@@ -787,6 +787,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		Hud.strCheatRefusal = CheatRefusalText;
 	}
 	Hud.uCheatSwitches = CheatSwitches( PC );
+	// CAMERA: any offline match being played (it holds the game with the Pause key's Pauser).
+	Hud.bCameraAllowed = Mode == IOSTOUCH_GAMEPLAY && PC && PC->Pawn && PC->Level && PC->Level->NetMode == NM_Standalone;
 
 	IOSTouchWeapons Taunts, Voices;
 	ListTaunts( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Mode == IOSTOUCH_GAMEPLAY, Taunts );
