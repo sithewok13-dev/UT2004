@@ -141,6 +141,51 @@ static UBOOL IsClassNamed( UObject* Object, const TCHAR* Name )
 	return 0;
 }
 
+// Where the HUD draws (fractions of the screen: x0, y0, x1, y1), UnRender.cpp: the overlay's frame
+// (the screen less its rounded corners and the island), a little further in at the sides and the
+// bottom, where the HUD's corner boxes still met the rounding, and from below the top row of
+// buttons, so the clock and the scores stay clear of NEXT WPN and MENU.
+extern "C" void IOSGameHudFrame( float Frame[4] )
+{
+	IOSTouch_GetHudFrame( Frame );
+	IOSTouchHudLayout Layout;
+	IOSTouch_GetHudLayout( &Layout );
+	if( Layout.fMsgTop > Frame[1] && Layout.fMsgTop < 0.4f )
+		Frame[1] = Layout.fMsgTop;
+	Frame[0] += 0.01f;
+	Frame[2] -= 0.01f;
+	Frame[3] = Min( Frame[3], 0.97f );
+}
+
+// The menus' margins at the left and right (fractions of the width): the rounded corners cut
+// into the buttons along the bottom. UnRender.cpp draws them in between, MouseButtonEvent maps taps.
+extern "C" void IOSGameMenuInset( float* Left, float* Right )
+{
+	float Frame[4];
+	IOSTouch_GetHudFrame( Frame );
+	*Left = Frame[0] + 0.005f;
+	*Right = 1.f - Frame[2] + 0.005f;
+}
+
+// An object property's value by name, NULL without it.
+static UObject* ObjectProperty( UObject* Object, const TCHAR* Name )
+{
+	UObjectProperty* Property = Object ? FindField<UObjectProperty>( Object->GetClass(), Name ) : NULL;
+	return Property ? *(UObject**)((BYTE*)Object + Property->Offset) : NULL;
+}
+
+// The main menu's Exit: an iOS app is closed from the app switcher, not from inside.
+static void HideMainMenuExit( UObject* GUIController )
+{
+	UObject* Page = ObjectProperty( GUIController, TEXT("ActivePage") );
+	if( !IsClassNamed( Page, TEXT("UT2k4MainMenu") ) )
+		return;
+	UObject* Quit = ObjectProperty( Page, TEXT("b_Quit") );
+	UBoolProperty* Visible = Quit ? FindField<UBoolProperty>( Quit->GetClass(), TEXT("bVisible") ) : NULL;
+	if( Visible )
+		*(BITFIELD*)((BYTE*)Quit + Visible->Offset) &= ~Visible->BitMask;
+}
+
 // A key pressed and let go, as a bound key would be.
 static void TapKey( USDLViewport* Viewport, EInputKey Key )
 {
@@ -178,6 +223,9 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		Client->PadGyro = 0;
 		Client->EnableGyro();
 	}
+
+	if( InMenu )
+		HideMainMenuExit( GUIController );
 
 	APlayerController* PC = Actor;
 	APawn* Pawn = PC ? PC->Pawn : NULL;

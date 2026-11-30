@@ -622,6 +622,17 @@ UBOOL UGameEngine::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 	else if( ParseCommand(&Cmd,TEXT("EXIT")) || ParseCommand(&Cmd,TEXT("QUIT")))
 	{
+#if __IOS__
+		// An iOS app does not close itself, a quit left a blank screen: Exit Game goes back to the
+		// main menu. The main menu's own Exit is hidden (SDLTouchIOS.cpp).
+		if( GLevel && GLevel != GEntry )
+		{
+			if( Client && Client->Viewports.Num() && Client->Viewports(0)->GUIController )
+				Client->Viewports(0)->GUIController->eventCloseAll(0,1);
+			return Exec( TEXT("DISCONNECT"), Ar );
+		}
+		return 1;
+#endif
 		if( GLevel && GLevel->NetDriver && GLevel->NetDriver->ServerConnection && GLevel->NetDriver->ServerConnection->Channels[0] )
 		{
 			GLevel->NetDriver->ServerConnection->Channels[0]->Close();

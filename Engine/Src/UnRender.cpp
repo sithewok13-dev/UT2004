@@ -9,7 +9,8 @@
 #include "EnginePrivate.h"
 #include "UnRenderPrivate.h"
 #if __IOS__
-extern "C" void IOSTouch_GetHudFrame(float afFrame[4]);
+extern "C" void IOSGameHudFrame(float afFrame[4]);
+extern "C" void IOSGameMenuInset(float* Left,float* Right);
 #endif
 extern int QueueScreenShot; // sjs label hack
 //
@@ -1703,7 +1704,7 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 		FLOAT SavedOrgX = C->OrgX, SavedOrgY = C->OrgY, SavedClipX = C->ClipX, SavedClipY = C->ClipY;
 		INT SavedSizeX = C->SizeX, SavedSizeY = C->SizeY;
 		FLOAT Frame[4];
-		IOSTouch_GetHudFrame( Frame );
+		IOSGameHudFrame( Frame );
 		C->OrgX = appFloor( Frame[0] * SavedSizeX );
 		C->OrgY = appFloor( Frame[1] * SavedSizeY );
 		C->ClipX = appFloor( Frame[2] * SavedSizeX ) - C->OrgX;
@@ -1744,8 +1745,34 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 
 	clock(GStats.DWORDStats(GEngineStats.STATS_Game_InteractionPostRender));
 
+#if __IOS__
+	// The menus draw between margins clear of the screen's rounded corners: their canvas keeps its
+	// size and the render viewport narrows, as for ScaleHUDX. SDLViewport maps taps the same way.
+	UBOOL MenuInset = 0;
+	if( Viewport->GUIController && Viewport->GUIController->bActive )
+	{
+		FLOAT Left, Right;
+		IOSGameMenuInset( &Left, &Right );
+		INT X0 = appFloor( Left * Viewport->SizeX ), Width = Viewport->SizeX - X0 - appFloor( Right * Viewport->SizeX );
+		if( Width > Viewport->SizeX / 2 && Width < Viewport->SizeX )
+		{
+			if( Viewport->Canvas->pCanvasUtil )
+				Viewport->Canvas->pCanvasUtil->Flush();
+			RI->SetViewport( X0, 0, Width, Viewport->SizeY );
+			MenuInset = 1;
+		}
+	}
+#endif
 	if ( Viewport->InteractionMaster )
 		Viewport->InteractionMaster->MasterProcessPostRender(Viewport->Canvas);
+#if __IOS__
+	if( MenuInset )
+	{
+		if( Viewport->Canvas->pCanvasUtil )
+			Viewport->Canvas->pCanvasUtil->Flush();
+		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+	}
+#endif
 
 	unclock(GStats.DWORDStats(GEngineStats.STATS_Game_InteractionPostRender));
 

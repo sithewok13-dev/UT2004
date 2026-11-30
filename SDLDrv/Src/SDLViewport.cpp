@@ -1095,6 +1095,7 @@ void USDLViewport::KeyEvent( const SDL_KeyboardEvent& Event )
 
 #if __IOS__
 extern DWORD GIOSScreenTaps;
+extern "C" void IOSGameMenuInset( float* Left, float* Right );
 #endif
 
 void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL InMenu, FLOAT& DX, FLOAT& DY )
@@ -1116,6 +1117,14 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 			FLOAT Density = SDL_GetWindowPixelDensity( Client->Window );
 			WindowsMouseX = Event.x * Density;
 			WindowsMouseY = Event.y * Density;
+#if __IOS__
+			// The menus draw between margins (UnRender.cpp), so the tap goes where it is on the menu.
+			float Left, Right;
+			IOSGameMenuInset( &Left, &Right );
+			FLOAT X0 = appFloor( Left * SizeX ), Width = SizeX - X0 - appFloor( Right * SizeX );
+			if( Width > SizeX / 2 && Width < SizeX )
+				WindowsMouseX = Clamp<FLOAT>( (WindowsMouseX - X0) * SizeX / Width, 0.f, SizeX );
+#endif
 			// The motion before it is already in this position.
 			DX = DY = 0;
 			if( TapState == TAP_Release )
