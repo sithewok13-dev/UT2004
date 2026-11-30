@@ -593,8 +593,11 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	if( Intro && !InMenu && GIOSScreenTaps != TapsSeen )
 		Exec( TEXT("SHOWMENU"), *GLog );
 	TapsSeen = GIOSScreenTaps;
+	// A real controller in use (its first press closes the virtual pad, SDLViewport's
+	// GamepadEvent): no touch controls. A finger on the screen brings them back.
+	UBOOL Controller = !USDLClient::VirtualPad;
 	int Mode = IOSTOUCH_HIDDEN;
-	if( !InMenu && !Intro && PC && Client->Window )
+	if( !InMenu && !Intro && !Controller && PC && Client->Window )
 	{
 		static FName Dead( TEXT("Dead") ), Waiting( TEXT("PlayerWaiting") ), Spectating( TEXT("Spectating") ), WaitingForPawn( TEXT("WaitingForPawn") );
 		UBOOL Playing = Pawn || InState(PC, Dead) || InState(PC, Waiting) || InState(PC, Spectating) || InState(PC, WaitingForPawn);
