@@ -414,11 +414,14 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	const INT Size = IOSTOUCH_ICON_MAX;
 	TArray<BYTE> Pixels( Size * Size * 4 ), Cut;
 	FAuxRenderTarget Target( Size, Size, TEXF_RGBA8 );
-	// Nearly from the front, a little from above, the whole body in view (a pawn is about
-	// 2 x CollisionHeight tall, and the arms reach out).
-	FRotator CameraRotation( -1000, 32768 - 2200, 0 );
-	FLOAT Distance = Max( Pawn->CollisionHeight, 30.f ) * 4.8f;
-	FVector CameraLocation = Icon ? Icon->Location - CameraRotation.Vector() * Distance : FVector(0,0,0);
+	// Nearly from the front, a little from above, from the knees up (a pawn is about
+	// 2 x CollisionHeight tall): the figure fills the picture instead of a small full length one.
+	// Aimed at the chest; the frame's bottom edge cuts the legs.
+	FLOAT Half = Max( Pawn->CollisionHeight, 30.f );
+	FRotator CameraRotation( -1200, 32768 - 2200, 0 );
+	FLOAT Distance = Half * 2.4f;	// (38 degrees: about 1.65 x Half seen top to bottom)
+	FVector Aim = Icon ? Icon->Location + FVector( 0, 0, Half * 0.25f ) : FVector(0,0,0);
+	FVector CameraLocation = Aim - CameraRotation.Vector() * Distance;
 	UBOOL Drawn = 0;
 	if( Instance )
 	{
@@ -427,7 +430,7 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 		if( RI->SetRenderTarget( &Target ) )
 		{
 			RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
-			FActorSceneNode( Viewport, &Target, Icon, Viewport->Actor, CameraLocation, CameraRotation, 30.f ).Render( RI );
+			FActorSceneNode( Viewport, &Target, Icon, Viewport->Actor, CameraLocation, CameraRotation, 38.f ).Render( RI );
 			Drawn = 1;
 		}
 		RI->PopState();
