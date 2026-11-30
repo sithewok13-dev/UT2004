@@ -272,6 +272,19 @@ static INT GIOSFramesLogged = 0;
 // Frames shown, for the touch overlay's FPS readout (SDLTouchIOS.cpp).
 extern "C" { unsigned int GIOSPresents = 0; }
 
+// The CAMERA (SDLCameraIOS.cpp, iOS/touch/IOSCapture.cpp): the frame as it goes to the screen.
+extern "C" void IOSCameraPresent(int Width,int Height);
+static GLuint GIOSReadFramebuffer = 0;
+
+// The w x h frame drawn so far into p as RGBA, the bottom row first.
+extern "C" int IOSCapture_ReadFrame(int Width,int Height,unsigned char* RGBA)
+{
+	glBindFramebuffer(GL_FRAMEBUFFER,GIOSReadFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	glReadPixels(0,0,Width,Height,GL_RGBA,GL_UNSIGNED_BYTE,RGBA);
+	return glGetError() == GL_NO_ERROR;
+}
+
 // A render target's pixels as RGBA, its top row first (render targets are drawn flipped, the D3D
 // way), for the touch overlay's taunt icons (SDLTouchIOS.cpp). 0 if it has no framebuffer.
 extern "C" int IOSReadRenderTarget(FRenderInterface* InRI,FRenderTarget* Target,BYTE* RGBA)
@@ -760,6 +773,11 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 	glBindFramebuffer(GL_FRAMEBUFFER,WindowFramebuffer);
 	glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&Color);
 	DrawFullscreen(CopyProgram,WindowFramebuffer,Width,Height,Scene.Texture);
+#ifdef SDL_PLATFORM_IOS
+	// The CAMERA's photos read the frame as it goes to the screen (SDLCameraIOS.cpp).
+	GIOSReadFramebuffer = WindowFramebuffer;
+	IOSCameraPresent(Width,Height);
+#endif
 
 #ifdef SDL_PLATFORM_IOS
 	if( GIOSFramesLogged < 3 )

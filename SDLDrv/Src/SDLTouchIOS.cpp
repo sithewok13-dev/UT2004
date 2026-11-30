@@ -28,7 +28,11 @@
 
 #pragma pack(push,8)
 #include "IOSTouch.h"
+#include "IOSCamera.h"
 #pragma pack(pop)
+
+// The CAMERA's game side (SDLCameraIOS.cpp), once a frame.
+extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play );
 
 // The overlay's look comes in DOOM's mouse counts, 0.17578 degrees each (IOSTouch.m's IOSTOUCH_LOOK_SCALE).
 static const FLOAT DegreesPerCount = 0.17578f;
@@ -631,6 +635,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 			;	// loading, precaching, connecting: the loading screen, no controls
 		else if( GameEngine && (GameEngine->GPendingLevel || PC->GetLevel() == GameEngine->GEntry) )
 			;	// between the menu and the map's loading screen: still the entry level
+		else if( IOSCamera_Stage() )
+			Mode = IOSTOUCH_GAMEPLAY;	// the CAMERA holds the game (its Pauser): its buttons hide themselves
 		else if( ConsoleOpen )
 			Mode = IOSTOUCH_CONSOLE;
 		else if( PC->Level && PC->Level->Pauser )
@@ -677,6 +683,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSTouch_SetTaunts( &Taunts );
 
 	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, GIOSPresents );
+	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY );
 
 	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
 	static APawn* CheatPawn = NULL;

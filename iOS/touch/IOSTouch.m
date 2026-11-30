@@ -1361,13 +1361,13 @@ static int IOSTouch_CheatTrayShows(void)
 
 // Whether a button shows now
 // UT2004 (Added): DOOM's buttons that don't apply here. MAP's place is UT2004's USE
-// (SDLTouchIOS.cpp); there is no CAMERA, cheat, save or load, ALWAYS RUN (UT2004
-// always runs), HUD look, level list or game picker.
+// (SDLTouchIOS.cpp); there is no save or load, ALWAYS RUN (UT2004 always runs),
+// HUD look, level list or game picker.
 static int IOSTouch_Unused(int button)
 {
   switch (button) {
-    case BTN_CAMERA: case BTN_QUICKSAVE: case BTN_QUICKLOAD:
-    case BTN_TRAYRUN: case BTN_TRAYHUD: case BTN_TRAYCAM:
+    case BTN_QUICKSAVE: case BTN_QUICKLOAD:
+    case BTN_TRAYRUN: case BTN_TRAYHUD:
     case BTN_TRAYLEVEL: case BTN_TRAYNOCLIP: case BTN_TRAYGAMES:
       return 1;
     default:

@@ -2809,6 +2809,11 @@ ULevel* UGameEngine::LoadMap( const FURL& URL, UPendingLevel* Pending, const TMa
 //
 // Draw a global view.
 //
+#if __IOS__
+extern "C" void IOSCameraView( UViewport* Viewport, AActor*& CameraActor, FVector& Location, FRotator& Rotation, FLOAT& Fov );
+extern "C" void IOSCameraViewEnd( UViewport* Viewport );
+#endif
+
 void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* HitSize )
 {
 	guard(UGameEngine::Draw);
@@ -2834,6 +2839,13 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 
 	if(Viewport->Actor->XLevel != GLevel)
 		return;
+
+	// The view's field of view; on iOS the CAMERA may take the view over for this frame
+	// (SDLCameraIOS.cpp), and put back what it changed once it is drawn.
+	FLOAT DrawFov = Viewport->Actor->FovAngle;
+#if __IOS__
+	IOSCameraView( Viewport, CameraActor, CameraLocation, CameraRotation, DrawFov );
+#endif
 
 	// Render the level.
 	UpdateConnectingMessage();
@@ -2976,7 +2988,7 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 			Viewport->RI->Clear();
 		}
 
-		FPlayerSceneNode	SceneNode(Viewport,&Viewport->RenderTarget,CameraActor,CameraLocation,CameraRotation,Viewport->Actor->FovAngle);
+		FPlayerSceneNode	SceneNode(Viewport,&Viewport->RenderTarget,CameraActor,CameraLocation,CameraRotation,DrawFov);
 	
 		Viewport->LodSceneNode = &SceneNode;
 
@@ -3056,6 +3068,9 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 	}
 
 	Viewport->Actor->Level->LevelAction = SavedAction;
+#if __IOS__
+	IOSCameraViewEnd( Viewport );
+#endif
 
 	unclock(GStats.DWORDStats( GEngineStats.STATS_Frame_RenderCycles ));
 

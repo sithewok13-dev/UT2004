@@ -89,5 +89,7 @@
 	<string>Voice chat with the other players in a game.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Finds and joins games on your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves the photos you take with CAMERA.</string>
 </dict>
 </plist>
