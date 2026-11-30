@@ -281,7 +281,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_CROUCH]    = { "ALT\nFIRE",   KIND_HOLD,     IOSTOUCH_CROUCH,        28.0, 1, SHOW_PLAY },
   [BTN_USE]       = { "CROUCH",      KIND_HOLD,     IOSTOUCH_USE,           29.0, 1, SHOW_PLAY },
   [BTN_JUMP]      = { "JUMP",        KIND_HOLD,     IOSTOUCH_JUMP,          31.0, 1, SHOW_PLAY },
-  // UT2004: DODGE above CROUCH (shown from the tray), TAUNT where LOAD would be
+  // UT2004: DODGE above CROUCH (shown from the tray), TAUNT after USE on the left
   [BTN_DODGE]     = { "DODGE",       KIND_HOLD,     IOSTOUCH_DODGE,         26.0, 1, SHOW_PLAY },
   [BTN_NEXTWPN]   = { "NEXT\nWPN",   KIND_WHEEL,    IOSTOUCH_NEXTWEAPON,    22.0, 0, SHOW_PLAY },
   [BTN_PREVWPN]   = { "PREV\nWPN",   KIND_WHEEL,    IOSTOUCH_PREVWEAPON,    22.0, 0, SHOW_PLAY },
@@ -931,9 +931,9 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   _aButtons[BTN_QUICKLOAD].x = right - 90;
   _aButtons[BTN_MENU].x = right - 24;
   _aButtons[BTN_QUICKSAVE].y = _aButtons[BTN_QUICKLOAD].y = _aButtons[BTN_MENU].y = top + 26;
-  // (UT2004: no saves) TAUNT where LOAD would be
-  _aButtons[BTN_TAUNT].x = _aButtons[BTN_QUICKLOAD].x;
-  _aButtons[BTN_TAUNT].y = _aButtons[BTN_QUICKLOAD].y;
+  // (UT2004) TAUNT on the left, after USE in the top row
+  _aButtons[BTN_TAUNT].x = _aButtons[BTN_MAP].x + (_aButtons[BTN_MAP].x - _aButtons[BTN_PREVWPN].x);
+  _aButtons[BTN_TAUNT].y = _aButtons[BTN_MAP].y;
   // CAMERA in the middle of the top row (left free for it); CHEAT half way
   // between it and SAVE
   _aButtons[BTN_CAMERA].x = round((left + right) * 0.5);
@@ -2468,8 +2468,8 @@ void IOSTouch_SetWeaponIcon(int iWeapon, const unsigned char *pubRGBA, int iWidt
 // count centres its icon in the block. A slice that pops out takes its block
 // out IOSTOUCH_WHEEL_POP_SHIFT, the icon IOSTOUCH_WHEEL_POP_ICON as big.
 // (UT2004) the taunt wheel's pictures are of a standing character: taller than wide
-#define IOSTOUCH_WHEEL_ICON_W (_pWheelList == &_tauntList ? 34.0 : 46.0)
-#define IOSTOUCH_WHEEL_ICON_H (_pWheelList == &_tauntList ? 48.0 : 30.0)
+#define IOSTOUCH_WHEEL_ICON_W (_pWheelList == &_tauntList ? 42.0 : 46.0)
+#define IOSTOUCH_WHEEL_ICON_H (_pWheelList == &_tauntList ? 60.0 : 30.0)
 #define IOSTOUCH_WHEEL_ROW_GAP 2.0
 #define IOSTOUCH_WHEEL_AMMO_FONT 11.0 // (UT2004: 9 in the DOOM port; larger on a phone)
 #define IOSTOUCH_WHEEL_AMMO_INK 0.705
