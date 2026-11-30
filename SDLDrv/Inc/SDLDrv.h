@@ -159,6 +159,9 @@ class USDLViewport : public UViewport
 	DOUBLE				TapDownTime;
 	FLOAT				TapMoved, TapMovedX, TapScroll;
 	UBOOL				TapScrollAcross;
+	// iOS: a long press in a menu right-clicks (0 off, 1 the finger is down and still, 2 done); how far it moved.
+	BYTE				TapLong;
+	FLOAT				TapLongMoved;
 	INT					TextToSpeechObject;  // file descriptor for named pipe.
 
 	// Constructor.

@@ -933,6 +933,18 @@ void USDLViewport::UpdateTap()
 				TapState = TAP_Press;
 			break;
 	}
+#if __IOS__
+	// A finger held still in a menu right-clicks: the menus' right-click menus, such as the
+	// server list's (Open IP, Add to Favorites). Not over something to drag (the bot page's characters).
+	if( TapLong == 1 && TapState == TAP_None && appSeconds() - TapDownTime >= 0.8
+		&& GUIController && GUIController->bActive && !OverDropSource() )
+	{
+		CauseInputEvent( IK_LeftMouse, IST_Release );
+		CauseInputEvent( IK_RightMouse, IST_Press );
+		CauseInputEvent( IK_RightMouse, IST_Release );
+		TapLong = 2;
+	}
+#endif
 }
 
 void USDLViewport::UpdateGamepad( UBOOL InMenu, FLOAT DeltaSeconds )
@@ -1144,12 +1156,23 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 			TapState = TAP_Hold;
 			TapDownTime = appSeconds();
 			TapMoved = TapMovedX = TapScroll = 0.f;
+			TapLong = Event.which == SDL_TOUCH_MOUSEID ? 1 : 0;
+			TapLongMoved = 0.f;
 #else
 			TapState = TAP_Wait;
 #endif
 			return;
 		}
 #if __IOS__
+		// After a long press's right-click the lift lets go of nothing (the left button is already up,
+		// and a click would pick from the menu that just opened under the finger).
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && TapLong == 2 )
+		{
+			TapLong = 0;
+			return;
+		}
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP )
+			TapLong = 0;
 		// Lifted before the press: a tap. After scrolling: nothing.
 		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && (TapState == TAP_Hold || TapState == TAP_Scroll) )
 		{
@@ -1204,6 +1227,12 @@ void USDLViewport::MouseMotionEvent( const SDL_MouseMotionEvent& Event, UBOOL In
 	// what is under it (a wheel notch per list row), across it scrolls a list sideways (the bot
 	// page's characters) -- unless what is under it can be dragged (a character onto a team: a
 	// GUI drop source) and the finger goes up or down: then it presses there and drags.
+	if( TapLong == 1 && Event.which == SDL_TOUCH_MOUSEID )
+	{
+		TapLongMoved += Abs( Event.xrel ) + Abs( Event.yrel );
+		if( TapLongMoved >= 10.f )
+			TapLong = 0;
+	}
 	if( InMenu && Event.which == SDL_TOUCH_MOUSEID && (TapState == TAP_Hold || TapState == TAP_Scroll) )
 	{
 		if( TapState == TAP_Hold )
