@@ -345,8 +345,10 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	APawn* Pawn = Viewport->Actor ? Viewport->Actor->Pawn : NULL;
 	if( !Pawn || Pawn->IsA( AVehicle::StaticClass() ) || !Pawn->Mesh || !Pawn->Mesh->IsA( USkeletalMesh::StaticClass() ) )
 		return;
-	DWORD Wanted = GTauntIconsWanted;
-	GTauntIconsWanted = 0;
+	// One a frame: the skinned mesh is posed and cached once per frame (its revision follows the
+	// tick), so every taunt drawn in the same frame came out in the first one's pose.
+	DWORD Wanted = GTauntIconsWanted & (~GTauntIconsWanted + 1);
+	GTauntIconsWanted &= ~Wanted;
 
 	static UClass* IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
 	ULevel* Level = Pawn->GetLevel();
