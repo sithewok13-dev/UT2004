@@ -573,6 +573,15 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 
 	APlayerController* PC = Actor;
 	APawn* Pawn = PC ? PC->Pawn : NULL;
+
+	// Downloads and connecting ("Receiving ... (F10 Cancels)") use the HUD's progress font,
+	// Eurostile 12, meant for a monitor: 24 on a phone.
+	static const TCHAR* ProgressFont = TEXT("UT2003Fonts.FontEurostile24");
+	if( PC && PC->myHUD && appStricmp( *PC->myHUD->ProgressFontName, ProgressFont ) )
+	{
+		PC->myHUD->ProgressFontName = ProgressFont;
+		PC->myHUD->ProgressFontFont = NULL;
+	}
 	// The console typing, or ExtendedConsole's full console (as UpdateTextInput tells them).
 	static FName NAME_ConsoleVisible( TEXT("ConsoleVisible") );
 	FStateFrame* ConsoleState = Console ? Console->GetStateFrame() : NULL;
