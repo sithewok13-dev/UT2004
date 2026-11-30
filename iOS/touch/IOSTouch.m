@@ -2467,10 +2467,11 @@ void IOSTouch_SetWeaponIcon(int iWeapon, const unsigned char *pubRGBA, int iWidt
 // of the stretch of its slice's middle line where it fits; a slice without a
 // count centres its icon in the block. A slice that pops out takes its block
 // out IOSTOUCH_WHEEL_POP_SHIFT, the icon IOSTOUCH_WHEEL_POP_ICON as big.
-#define IOSTOUCH_WHEEL_ICON_W 46.0
-#define IOSTOUCH_WHEEL_ICON_H 30.0
+// (UT2004) the taunt wheel's pictures are of a standing character: taller than wide
+#define IOSTOUCH_WHEEL_ICON_W (_pWheelList == &_tauntList ? 34.0 : 46.0)
+#define IOSTOUCH_WHEEL_ICON_H (_pWheelList == &_tauntList ? 48.0 : 30.0)
 #define IOSTOUCH_WHEEL_ROW_GAP 2.0
-#define IOSTOUCH_WHEEL_AMMO_FONT 9.0
+#define IOSTOUCH_WHEEL_AMMO_FONT 11.0 // (UT2004: 9 in the DOOM port; larger on a phone)
 #define IOSTOUCH_WHEEL_AMMO_INK 0.705
 #define IOSTOUCH_WHEEL_ROW_W (3 * 0.6 * IOSTOUCH_WHEEL_AMMO_FONT) // "000" in the system font's monospaced digits
 #define IOSTOUCH_WHEEL_BLOCK_MARGIN 2.0
@@ -2623,9 +2624,11 @@ static void IOSTouch_WheelMiddleState(IOSTouchWheelMiddle *pm)
     for (int j = 0; j < m->ctSlots; j++) {
       if (m->aSlots[j].iWeapon == _wpn.iWanted) i = j;
     }
-    pm->strHint = _bWheelTapMode ? "tap a weapon" : "slide toward a weapon";
+    const int bTaunts = _pWheelList == &_tauntList; // (UT2004)
+    pm->strHint = bTaunts ? (_bWheelTapMode ? "tap a taunt" : "slide toward a taunt")
+                          : (_bWheelTapMode ? "tap a weapon" : "slide toward a weapon");
     if (i < 0) {
-      pm->strTitle = "WEAPONS";
+      pm->strTitle = bTaunts ? "TAUNTS" : "WEAPONS";
       pm->iTitleLook = WTITLE_WHITE;
       return;
     }
@@ -5319,7 +5322,9 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
         // no icon (yet): the name
         UILabel *n = aNameLabels[i];
         n.text = [[NSString stringWithUTF8String:m->aSlots[i].strName] stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
-        n.font = [UIFont systemFontOfSize:9.0 * f->k weight:UIFontWeightSemibold];
+        n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold]; // (UT2004: 9 in the DOOM port)
+        n.adjustsFontSizeToFitWidth = YES;
+        n.minimumScaleFactor = 0.6;
         n.textColor = IOSTouch_Colour(look.afText);
         n.bounds = CGRectMake(0, 0, ri.size.width, ri.size.height); // (the fitted block's width: it shrinks to fit)
         n.center = CGPointMake(CGRectGetMidX(ri), CGRectGetMidY(ri));

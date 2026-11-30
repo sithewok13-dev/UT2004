@@ -230,11 +230,83 @@ static void ListTaunts( APawn* Pawn, UBOOL Play, IOSTouchWeapons& L )
 	L.uList = (Hash ^ 0x5a5a) ? (Hash ^ 0x5a5a) : 1;
 }
 
-// The taunt wheel's icons the overlay asked for (bit i: taunt i), drawn by IOSRenderTauntIcons
-// during the next frame's rendering; for whose mesh they were drawn.
-static DWORD GTauntIconsWanted = 0;
+// The wheels' icons the overlay asked for (bit i: weapon or taunt i), drawn by
+// IOSRenderTauntIcons during the next frame's rendering.
+static DWORD GTauntIconsWanted = 0, GWeaponIconsWanted = 0;
+
+// A render target's pixels made into an icon: black goes clear, the clear margins are cut off.
+// Returns 0 if nothing was drawn.
+static UBOOL CutIcon( TArray<BYTE>& Pixels, INT Width, INT Height, TArray<BYTE>& Cut, INT& W, INT& H )
+{
+	INT X0 = Width, Y0 = Height, X1 = -1, Y1 = -1;
+	for( INT Y=0; Y<Height; Y++ )
+		for( INT X=0; X<Width; X++ )
+		{
+			BYTE* P = &Pixels( (Y * Width + X) * 4 );
+			P[3] = (P[0] | P[1] | P[2]) ? 255 : 0;
+			if( P[3] )
+			{
+				X0 = Min( X0, X ); X1 = Max( X1, X );
+				Y0 = Min( Y0, Y ); Y1 = Max( Y1, Y );
+			}
+		}
+	if( X1 < X0 )
+		return 0;
+	W = X1 - X0 + 1;
+	H = Y1 - Y0 + 1;
+	if( Cut.Num() < W * H * 4 )
+		Cut.Add( W * H * 4 - Cut.Num() );
+	for( INT Y=0; Y<H; Y++ )
+		appMemcpy( &Cut( Y * W * 4 ), &Pixels( ((Y0 + Y) * Width + X0) * 4 ), W * 4 );
+	return 1;
+}
 
 extern "C" int IOSReadRenderTarget( FRenderInterface* RI, FRenderTarget* Target, BYTE* RGBA );
+
+// The weapon wheel's icons: each weapon's HUD picture (its IconMaterial within IconCoords, the
+// weapon bar's art), drawn into a render target so any texture format comes out as RGBA.
+static void RenderWeaponIcons( FRenderInterface* RI )
+{
+	DWORD Wanted = GWeaponIconsWanted;
+	GWeaponIconsWanted = 0;
+	for( INT i=0; i<IOSTOUCH_WPN_MAX; i++ )
+	{
+		if( !(Wanted & (1u << i)) )
+			continue;
+		AInventory* Default = GWheelClasses[i] ? Cast<AInventory>( GWheelClasses[i]->GetDefaultObject() ) : NULL;
+		UMaterial* Material = Default ? Default->IconMaterial : NULL;
+		FIntBox Box = Default ? Default->IconCoords : FIntBox();
+		INT BoxW = Abs( Box.X2 - Box.X1 ), BoxH = Abs( Box.Y2 - Box.Y1 );
+		UBOOL Done = 0;
+		if( Material && BoxW > 0 && BoxH > 0 )
+		{
+			// The box scaled to fit the icon size, its shape kept.
+			FLOAT Scale = Min( (FLOAT)IOSTOUCH_ICON_MAX / BoxW, (FLOAT)IOSTOUCH_ICON_MAX / BoxH );
+			INT W = Clamp( appRound( BoxW * Scale ), 1, IOSTOUCH_ICON_MAX ), H = Clamp( appRound( BoxH * Scale ), 1, IOSTOUCH_ICON_MAX );
+			FAuxRenderTarget Target( W, H, TEXF_RGBA8 );
+			TArray<BYTE> Pixels( W * H * 4 ), Cut;
+			RI->PushState();
+			UBOOL Drawn = 0;
+			if( RI->SetRenderTarget( &Target ) )
+			{
+				RI->Clear( 1, FColor(0,0,0,0), 1, 1.0f );
+				FCanvasUtil Canvas( &Target, RI );
+				Canvas.DrawTile( 0, 0, W, H, Box.X1, Box.Y1, Box.X2, Box.Y2, 0.f, Material, FColor(255,255,255,255) );
+				Canvas.Flush();
+				Drawn = 1;
+			}
+			RI->PopState();
+			INT CW, CH;
+			if( Drawn && IOSReadRenderTarget( RI, &Target, &Pixels(0) ) && CutIcon( Pixels, W, H, Cut, CW, CH ) )
+			{
+				IOSTouch_SetWeaponIcon( i, &Cut(0), CW, CH );
+				Done = 1;
+			}
+		}
+		if( !Done )
+			IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
+	}
+}
 
 // Each taunt wanted: a copy of the player's character (mesh and skins, unlit) posed half way
 // through the taunt, seen three quarters from the front, drawn into a render target as the
@@ -243,6 +315,8 @@ extern "C" int IOSReadRenderTarget( FRenderInterface* RI, FRenderTarget* Target,
 extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 {
 	guard(IOSRenderTauntIcons);
+	if( GWeaponIconsWanted )
+		RenderWeaponIcons( RI );
 	if( !GTauntIconsWanted )
 		return;
 	APawn* Pawn = Viewport->Actor ? Viewport->Actor->Pawn : NULL;
@@ -266,10 +340,14 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 		Icon->bUnlit = 1;
 		Icon->bHidden = 0;
 		Instance = Cast<USkeletalMeshInstance>( Icon->Mesh->MeshGetInstance( Icon ) );
+		// A new instance has no animations linked yet: a pose would find its sequence but show the
+		// reference pose (all the icons the same).
+		if( Instance )
+			Instance->ActualizeAnimLinkups();
 	}
 
 	const INT Size = IOSTOUCH_ICON_MAX;
-	TArray<BYTE> Pixels( Size * Size * 4 ), Cut( Size * Size * 4 );
+	TArray<BYTE> Pixels( Size * Size * 4 ), Cut;
 	FAuxRenderTarget Target( Size, Size, TEXF_RGBA8 );
 	// Three quarters from the front, the whole body in view (a pawn is about 2 x CollisionHeight tall).
 	FRotator CameraRotation( -1200, 32768 - 5000, 0 );
@@ -295,31 +373,11 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 			if( Drawn )
 				Drawn = IOSReadRenderTarget( RI, &Target, &Pixels(0) );
 		}
-		INT X0 = Size, Y0 = Size, X1 = -1, Y1 = -1;
-		if( Drawn )
-		{
-			// What was drawn is the character, the black around it goes clear.
-			for( INT Y=0; Y<Size; Y++ )
-				for( INT X=0; X<Size; X++ )
-				{
-					BYTE* P = &Pixels( (Y * Size + X) * 4 );
-					P[3] = (P[0] | P[1] | P[2]) ? 255 : 0;
-					if( P[3] )
-					{
-						X0 = Min( X0, X ); X1 = Max( X1, X );
-						Y0 = Min( Y0, Y ); Y1 = Max( Y1, Y );
-					}
-				}
-		}
-		if( X1 < X0 )
-		{
+		INT W, H;
+		if( Drawn && CutIcon( Pixels, Size, Size, Cut, W, H ) )
+			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, &Cut(0), W, H );
+		else
 			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, NULL, 0, 0 );
-			continue;
-		}
-		INT W = X1 - X0 + 1, H = Y1 - Y0 + 1;
-		for( INT Y=0; Y<H; Y++ )
-			appMemcpy( &Cut( Y * W * 4 ), &Pixels( ((Y0 + Y) * Size + X0) * 4 ), W * 4 );
-		IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + i, &Cut(0), W, H );
 	}
 	if( Icon )
 		Level->DestroyActor( Icon );
@@ -522,13 +580,12 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSTouchWeapons Weapons;
 	ListWeapons( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Weapons );
 	IOSTouch_SetWeapons( &Weapons );
-	// No weapon icons yet: the slices show the weapons' names. The taunts' icons are drawn
-	// during rendering (IOSRenderTauntIcons).
+	// The icons are drawn during rendering (IOSRenderTauntIcons).
 	for( unsigned int Wanted = IOSTouch_WantedIcons(), i = 0; Wanted; Wanted >>= 1, i++ )
 		if( Wanted & 1 )
 		{
 			if( i < IOSTOUCH_WPN_MAX )
-				IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
+				GWeaponIconsWanted |= 1u << i;
 			else
 				GTauntIconsWanted |= 1u << (i - IOSTOUCH_WPN_MAX);
 		}
@@ -566,6 +623,20 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		else if( IOSTouch_CheatOn() && PC->Pawn && PC->Pawn != CheatPawn )
 			ApplyMainCheat( this, PC, 1 );
 		CheatPawn = IOSTouch_CheatOn() ? PC->Pawn : NULL;
+		// Ammo kept full: AllAmmo tops most weapons up to 999 but skips the Redeemer (its
+		// SuperMaxOutAmmo does nothing), and what is fired runs down.
+		if( IOSTouch_CheatOn() && PC->Pawn )
+			for( AInventory* Inv = PC->Pawn->Inventory; Inv; Inv = Inv->Inventory )
+				if( AWeapon* W = Cast<AWeapon>( Inv ) )
+					for( INT m=0; m<2; m++ )
+					{
+						AAmmunition* AmmoDefault = W->AmmoClass[m] ? Cast<AAmmunition>( W->AmmoClass[m]->GetDefaultObject() ) : NULL;
+						INT Full = AmmoDefault ? AmmoDefault->MaxAmmo : 0;
+						if( W->Ammo[m] )
+							W->Ammo[m]->AmmoAmount = Max( W->Ammo[m]->AmmoAmount, W->Ammo[m]->MaxAmmo );
+						else if( W->AmmoClass[m] && W->AmmoCharge[m] < Full )
+							W->AmmoCharge[m] = Full;
+					}
 		if( Requests & IOSTOUCH_REQ_CHEATALLOFF )
 			AllCheatsOff( this, PC );
 		if( Requests & IOSTOUCH_REQ_CHEATROW )
