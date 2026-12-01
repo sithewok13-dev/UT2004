@@ -668,8 +668,9 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 		GIOSPerf.HeatHaze				= HeatHaze;
 		GIOSPerf.ResolutionScale		= ResolutionScale;
 		GIOSPerf.Lowered				= 1;
-		// Antialiasing stays: on Apple's tile-based GPUs it is cheap, and it hides the lower resolution's edges.
-		AmbientOcclusion = ContactShadows = ScreenSpaceReflections = DepthOfField = VolumetricFog = GlobalIllumination = HeatHaze = 0;
+		// The effects stay on since ANGLE: the GPU wasn't what held the frame rate down, and turning
+		// them off showed no gain under Apple's OpenGL ES. (The fields are still saved and put back,
+		// should an effect be found costly.) Antialiasing stays too: cheap on Apple's tile-based GPUs.
 		ResolutionScale = Min(ResolutionScale,75);
 	}
 #endif
@@ -944,6 +945,10 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			// Per frame, in ms. The game's work: the tick less its rendering and Present.
 			const DOUBLE PerFrame = Presents ? 1000.0 / Presents : 0.0;
 			const DOUBLE Game = Max(0.0,GIOSTickSec - GIOSDrawSec - GIOSPresentSec - GIOSGpuWaitSec);
+			int CacheHits = 0, CacheMisses = 0, CacheStored = 0;
+			IOSAngle_CacheCounts(&CacheHits,&CacheMisses,&CacheStored);
+			if( CacheHits || CacheMisses || CacheStored )
+				debugf(TEXT("iOS: shader cache: %i found, %i not found, %i stored"),CacheHits,CacheMisses,CacheStored);
 			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms (%u draw calls), present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
 				Game * PerFrame,GIOSDrawSec * PerFrame,Presents ? GIOSDrawCalls / Presents : 0,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
 				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,

@@ -3,7 +3,15 @@
 #include "IOSAngle.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <atomic>
+#include <mutex>
+#include <string>
+
+#include <objc/message.h>
+#include <objc/runtime.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
@@ -49,6 +57,101 @@ static EGLDisplay MetalDisplay(void)
 	return eglGetDisplay(EGL_DEFAULT_DISPLAY);
 }
 
+/*-----------------------------------------------------------------------------
+	The shader cache. ANGLE turns each OpenGL ES shader into Metal's the first time it is used,
+	which held loading screens up for seconds and made the start slow. Given a cache
+	(EGL_ANDROID_blob_cache) it keeps what it made: one file per entry in Library/Caches/ANGLE,
+	the key inside it too, so a file that doesn't match is a miss. ANGLE may call these from
+	its compile threads.
+-----------------------------------------------------------------------------*/
+
+static std::string GCacheDir;
+static std::mutex GCacheLock;
+static std::atomic<int> GCacheHits(0), GCacheMisses(0), GCacheStored(0);
+
+static std::string CachePath(const void *Key, EGLsizeiANDROID KeySize)
+{
+	unsigned long long Hash = 14695981039346656037ull;
+	for (EGLsizeiANDROID i = 0; i < KeySize; i++)
+		Hash = (Hash ^ ((const unsigned char *)Key)[i]) * 1099511628211ull;
+	char Name[40];
+	snprintf(Name, sizeof(Name), "/%016llx-%x", Hash, (unsigned)KeySize);
+	return GCacheDir + Name;
+}
+
+static void CacheSet(const void *Key, EGLsizeiANDROID KeySize, const void *Value, EGLsizeiANDROID ValueSize)
+{
+	if (GCacheDir.empty() || KeySize <= 0 || ValueSize <= 0)
+		return;
+	std::lock_guard<std::mutex> Guard(GCacheLock);
+	const std::string Path = CachePath(Key, KeySize), Temp = Path + ".tmp";
+	FILE *f = fopen(Temp.c_str(), "wb");
+	if (!f)
+		return;
+	const unsigned int Sizes[2] = { (unsigned)KeySize, (unsigned)ValueSize };
+	const bool Ok = fwrite(Sizes, sizeof(Sizes), 1, f) == 1 && fwrite(Key, KeySize, 1, f) == 1 && fwrite(Value, ValueSize, 1, f) == 1;
+	if (fclose(f) == 0 && Ok && rename(Temp.c_str(), Path.c_str()) == 0)
+		GCacheStored++;
+	else
+		remove(Temp.c_str());
+}
+
+// The value's size, copied into Value only if it fits (ANGLE asks for the size first).
+static EGLsizeiANDROID CacheGet(const void *Key, EGLsizeiANDROID KeySize, void *Value, EGLsizeiANDROID ValueSize)
+{
+	if (GCacheDir.empty() || KeySize <= 0)
+		return 0;
+	std::lock_guard<std::mutex> Guard(GCacheLock);
+	FILE *f = fopen(CachePath(Key, KeySize).c_str(), "rb");
+	if (!f)
+	{
+		GCacheMisses++;
+		return 0;
+	}
+	unsigned int Sizes[2] = { 0, 0 };
+	EGLsizeiANDROID Result = 0;
+	if (fread(Sizes, sizeof(Sizes), 1, f) == 1 && Sizes[0] == (unsigned)KeySize && Sizes[1] > 0)
+	{
+		std::string Stored(KeySize, 0);
+		if (fread(&Stored[0], KeySize, 1, f) == 1 && memcmp(Stored.data(), Key, KeySize) == 0)
+		{
+			Result = (EGLsizeiANDROID)Sizes[1];
+			if (Value && ValueSize >= Result && fread(Value, Result, 1, f) != 1)
+				Result = 0;
+		}
+	}
+	fclose(f);
+	if (Result && Value && ValueSize >= Result)
+		GCacheHits++;
+	else if (!Result)
+		GCacheMisses++;
+	return Result;
+}
+
+void IOSAngle_CacheCounts(int *Hits, int *Misses, int *Stored)
+{
+	*Hits = GCacheHits.exchange(0);
+	*Misses = GCacheMisses.exchange(0);
+	*Stored = GCacheStored.exchange(0);
+}
+
+static void StartCache(EGLDisplay Display)
+{
+	PFNEGLSETBLOBCACHEFUNCSANDROIDPROC SetFuncs =
+		(PFNEGLSETBLOBCACHEFUNCSANDROIDPROC)eglGetProcAddress("eglSetBlobCacheFuncsANDROID");
+	const char *Home = getenv("HOME");
+	if (!SetFuncs || !Home)
+	{
+		SDL_Log("IOSAngle: no shader cache (%s)", SetFuncs ? "no HOME" : "no EGL_ANDROID_blob_cache");
+		return;
+	}
+	GCacheDir = std::string(Home) + "/Library/Caches";
+	mkdir(GCacheDir.c_str(), 0755);
+	GCacheDir += "/ANGLE";
+	mkdir(GCacheDir.c_str(), 0755);
+	SetFuncs(Display, CacheSet, CacheGet);
+}
+
 int IOSAngle_CreateContext(SDL_Window *pWindow)
 {
 	GError[0] = 0;
@@ -79,6 +182,13 @@ int IOSAngle_CreateContext(SDL_Window *pWindow)
 		return Fail("eglGetDisplay failed"), IOSAngle_DestroyContext(), 0;
 	if (!eglInitialize(GDisplay, &Major, &Minor))
 		return Fail("eglInitialize failed"), IOSAngle_DestroyContext(), 0;
+	// (Before any context: ANGLE takes the cache functions only then.)
+	StartCache(GDisplay);
+
+	// Two drawables, not Metal's default three: a frame waits behind at most one other, which
+	// shortens the time from a touch to the screen by about a frame.
+	typedef void (*SetCountFn)(id, SEL, unsigned long);
+	((SetCountFn)objc_msgSend)((id)Layer, sel_registerName("setMaximumDrawableCount:"), 2);
 
 	// As OpenGLDrv asks SDL for elsewhere: 8888 colour, no depth or stencil (the scene's own
 	// framebuffer has those, the window only receives the final copy), no multisampling.

@@ -18,6 +18,55 @@ extern "C" int IOSTouch_MaxFps(void);
 #include "IOSAngle.h"
 // The 5 s timing lines' sums (OpenGLRenderDevice.cpp): the whole tick and the frame cap's sleep.
 extern "C" double GIOSTickSec, GIOSIdleSec;
+
+// Where the engine's own time goes, from its built-in timers (GStats, cleared at the start of each
+// frame): every 5 s, the average per frame in ms of each stage of the drawing and of the game.
+static void IOSEngineStats()
+{
+	struct FPart { const TCHAR* Name; INT* Stats[2]; };
+	FEngineStats& E = GEngineStats;
+	static const FPart Parts[] =
+	{
+		{ TEXT("visibility"),	{ &E.STATS_Visibility_SetupCycles, &E.STATS_Visibility_TraverseCycles } },
+		{ TEXT("world"),		{ &E.STATS_BSP_RenderCycles, NULL } },
+		{ TEXT("terrain"),		{ &E.STATS_Terrain_RenderCycles, NULL } },
+		{ TEXT("grass"),		{ &E.STATS_DecoLayer_RenderCycles, NULL } },
+		{ TEXT("static meshes"),{ &E.STATS_StaticMesh_RenderCycles, NULL } },
+		{ TEXT("characters"),	{ &E.STATS_Mesh_SkinCycles, &E.STATS_Mesh_DrawCycles } },
+		{ TEXT("particles"),	{ &E.STATS_Particle_RenderCycles, NULL } },
+		{ TEXT("shadows"),		{ &E.STATS_Projector_RenderCycles, &E.STATS_Projector_AttachCycles } },
+		{ TEXT("scripts"),		{ &E.STATS_Game_ScriptCycles, NULL } },
+		{ TEXT("actors"),		{ &E.STATS_Game_ActorTickCycles, NULL } },
+		{ TEXT("physics"),		{ &E.STATS_Game_PhysicsCycles, NULL } },
+		{ TEXT("AI"),			{ &E.STATS_Game_FindPathCycles, &E.STATS_Game_SeePlayerCycles } },
+		{ TEXT("particle tick"),{ &E.STATS_Game_ParticleTickCycles, NULL } },
+	};
+	static DOUBLE Sums[ARRAY_COUNT(Parts)], RenderSum = 0.0, PeriodStart = 0.0;
+	static INT Frames = 0;
+	if( GStats.DWORDStats.Num() == 0 )
+		return;
+	for( INT i=0; i<ARRAY_COUNT(Parts); i++ )
+		for( INT j=0; j<2; j++ )
+			if( Parts[i].Stats[j] )
+				Sums[i] += GStats.DWORDStats( *Parts[i].Stats[j] ) * GSecondsPerCycle * 1000.0;
+	RenderSum += GStats.DWORDStats( E.STATS_Frame_RenderCycles ) * GSecondsPerCycle * 1000.0;
+	Frames++;
+	const DOUBLE Now = appSeconds();
+	if( PeriodStart == 0.0 )
+		PeriodStart = Now;
+	if( Now - PeriodStart < 5.0 )
+		return;
+	FString Line = FString::Printf( TEXT("iOS: engine per frame: render %.1f ms ="), RenderSum / Frames );
+	for( INT i=0; i<ARRAY_COUNT(Parts); i++ )
+	{
+		Line += FString::Printf( TEXT("%s %s %.2f"), i == 8 ? TEXT("; game:") : (i ? TEXT(",") : TEXT("")), Parts[i].Name, Sums[i] / Frames );
+		Sums[i] = 0.0;
+	}
+	debugf( TEXT("%s"), *Line );
+	RenderSum = 0.0;
+	Frames = 0;
+	PeriodStart = Now;
+}
 #endif
 
 #if __STATIC_LINK
@@ -467,6 +516,7 @@ inline void	CMainLoop::RunLoop(void)
 	Engine->Tick( GDeltaTime );
 #if __IOS__
 	GIOSTickSec += appSeconds() - TickStart;
+	IOSEngineStats();
 #endif
 	// sjs --- engine::tick may load a new map and cause the timing to be reset (this is a good thing)
 	if( appSeconds() < NewTime )
@@ -514,16 +564,25 @@ inline void	CMainLoop::RunLoop(void)
 #endif
 		if( MaxTickRate>0.0 )
 		{
+#if __IOS__
+			// Frames start exactly a period apart: a late wake shortens the next wait instead of
+			// adding up, which held "60" to about 58 (a frame shown twice every half second).
+			// Far behind (a load, a pause, a slow frame): from now on.
+			static DOUBLE NextFrame = 0.0;
+			const DOUBLE Period = 1.0 / MaxTickRate, Now = appSeconds();
+			if( NextFrame == 0.0 || Now > NextFrame + Period || NextFrame - Now > Period )
+				NextFrame = Now;
+			if( Now < NextFrame )
+			{
+				// A sleep would hold the touches back, see UnIOS.cpp.
+				appSleep( (FLOAT)(NextFrame - Now) );
+				GIOSIdleSec += NextFrame - Now;
+			}
+			NextFrame += Period;
+#else
 			// Sleep alone wakes up to a millisecond late.
 			DOUBLE Delta = 1.0 / MaxTickRate - (appSeconds() - OldTime);
 			if( Delta > 0.0 )
-#if __IOS__
-			{
-				// A sleep would hold the touches back, see UnIOS.cpp.
-				appSleep( (FLOAT)Delta );
-				GIOSIdleSec += Delta;
-			}
-#else
 				SDL_DelayPrecise( (Uint64)(Delta * 1000000000.0) );
 #endif
 		}

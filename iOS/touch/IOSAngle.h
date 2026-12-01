@@ -34,6 +34,8 @@ struct SDL_Window *IOSAngle_Window(void);
 /* A context is current. */
 int IOSAngle_IsCurrent(void);
 const char *IOSAngle_GetError(void);
+/* The shader cache since the last call: entries found, not found, stored. */
+void IOSAngle_CacheCounts(int *Hits, int *Misses, int *Stored);
 
 #ifdef __cplusplus
 }
