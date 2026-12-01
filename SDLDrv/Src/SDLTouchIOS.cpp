@@ -924,8 +924,18 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		static FName Dead( TEXT("Dead") ), Waiting( TEXT("PlayerWaiting") ), Spectating( TEXT("Spectating") ), WaitingForPawn( TEXT("WaitingForPawn") );
 		UBOOL Playing = Pawn || InState(PC, Dead) || InState(PC, Waiting) || InState(PC, Spectating) || InState(PC, WaitingForPawn);
 		UGameEngine* GameEngine = Cast<UGameEngine>( Client->Engine );
+		// The map loaded, its textures and shaders still to be readied (the next frame's precache,
+		// with the loading screen still showing), and the few frames until the game's own picture
+		// is on the screen: the buttons came up over the loading screen for that moment.
+		static INT FramesSincePrecache = 0;
+		if( RenDev && RenDev->PrecacheOnFlip )
+			FramesSincePrecache = 0;
+		else if( FramesSincePrecache < 100 )
+			FramesSincePrecache++;
 		if( PC->Level && PC->Level->LevelAction != LEVACT_None )
 			;	// loading, precaching, connecting: the loading screen, no controls
+		else if( FramesSincePrecache < 4 )
+			;	// (see above)
 		else if( GameEngine && (GameEngine->GPendingLevel || PC->GetLevel() == GameEngine->GEntry) )
 			;	// between the menu and the map's loading screen: still the entry level
 		else if( IOSCamera_Stage() )
