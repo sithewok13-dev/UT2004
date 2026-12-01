@@ -226,6 +226,7 @@ enum {
   KIND_CAMSWITCH,// (MENU's tray) shows or hides CAMERA, when the touch lifts on it; held IOSTOUCH_MENU_HOLD, CAMERA's options
   KIND_DODGESWITCH, // (UT2004, MENU's tray) shows or hides DODGE, when the touch lifts on it
   KIND_TAUNTSWITCH, // (UT2004, MENU's tray) shows or hides TAUNT, when the touch lifts on it
+  KIND_PERFSWITCH,  // (UT2004, MENU's tray) PERF on or off: lighter graphics (IOSTouch_PerfMode)
 };
 
 // which modes a button shows in
@@ -270,7 +271,7 @@ enum {
   BTN_RESUME,
   BTN_TRAYLOOK, BTN_TRAYRUN, BTN_TRAYSENS, BTN_TRAYGYRO, BTN_TRAYHUD, BTN_TRAYFPS, BTN_TRAYCAM,
   BTN_TRAYCHEAT,
-  BTN_TRAYDODGE, BTN_TRAYTAUNT,
+  BTN_TRAYDODGE, BTN_TRAYTAUNT, BTN_TRAYPERF,
   BTN_TRAYLEVEL, BTN_TRAYNOCLIP, BTN_TRAYGAMES, BTN_TRAYKEYS, // MENU's tray (left to right), hidden unless it is open (LEVEL, NOCLIP and GAMES only when they apply)
   BTN_COUNT
 };
@@ -304,6 +305,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_TRAYCHEAT] = { "CHEAT",       KIND_CHEATSWITCH, 0,                   20.0, 0, SHOW_ALL },
   [BTN_TRAYDODGE] = { "DODGE",       KIND_DODGESWITCH, 0,                   20.0, 0, SHOW_ALL },
   [BTN_TRAYTAUNT] = { "TAUNT",       KIND_TAUNTSWITCH, 0,                   20.0, 0, SHOW_ALL },
+  [BTN_TRAYPERF]  = { "PERF",        KIND_PERFSWITCH, 0,                    20.0, 0, SHOW_ALL },
   [BTN_TRAYLEVEL] = { "LEVEL",       KIND_LEVELPICK, 0,                     20.0, 0, SHOW_PLAY },
   [BTN_TRAYNOCLIP]= { "NO\nCLIP",    KIND_NOCLIP,   IOSTOUCH_REQ_NOCLIP,    20.0, 0, SHOW_PLAY },
   [BTN_TRAYGAMES] = { "GAMES",       KIND_GAMES,    IOSTOUCH_REQ_GAMES,     20.0, 0, SHOW_ALL },
@@ -1288,6 +1290,8 @@ static int _ctMaxFpsChanges = 0;
 // selfie hold's ring and the tray CAMERA's (held for the options)
 static int _bShowCamera = 1;
 static int _bShowDodge = 0, _bShowTaunt = 0; // (UT2004) DODGE and TAUNT: off until the tray shows them
+static volatile int _bPerfMode = 0; // (UT2004) the tray's PERF: read by the renderer every frame (OpenGLRenderDevice.cpp)
+int IOSTouch_PerfMode(void) { return _bPerfMode; }
 static float _fCameraRing = 0.0f, _fCamSwitchRing = 0.0f;
 // The message line, what it says and when it came
 static char _strCamMessage[192] = "";
@@ -1671,6 +1675,10 @@ static void IOSTouch_UseTrayButton(int button)
     *pb = !*pb;
     if (kind == KIND_DODGESWITCH) IOSTouch_Message(*pb ? "DODGE: tap it to dodge the way the stick points" : "DODGE hidden");
     else IOSTouch_Message(*pb ? "TAUNT and VOICE: tap for one at random, hold or slide for the wheel" : "TAUNT and VOICE hidden");
+  }
+  else if (kind == KIND_PERFSWITCH) {
+    _bPerfMode = !_bPerfMode;
+    IOSTouch_Message(_bPerfMode ? "PERF on: lighter effects, the world at 75% resolution" : "PERF off: full graphics");
   }
   else if (kind == KIND_CHEATSWITCH) {
     IOSTouch_UseCheatSwitch();
@@ -4976,6 +4984,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
                     || (i == BTN_TRAYCAM && _bShowCamera)
                     || (i == BTN_TRAYDODGE && _bShowDodge)
                     || (i == BTN_TRAYTAUNT && _bShowTaunt)
+                    || (i == BTN_TRAYPERF && _bPerfMode)
                     || (i == BTN_TRAYHUD && _bOpacityOpen)
                     || (i == BTN_TRAYNOCLIP && _hud.bNoclip);
     const int bGold = ((i == BTN_CHEAT || i == BTN_TRAYCHEAT || i == BTN_TRAYLEVEL) && _bCheatOn);
@@ -5609,14 +5618,16 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
   }
   {
     // (UT2004) DODGE and TAUNT shown, kept for the next launch
-    static int bDodgeSaved = -1, bTauntSaved = -1;
-    if (bDodgeSaved != _bShowDodge || bTauntSaved != _bShowTaunt) {
+    static int bDodgeSaved = -1, bTauntSaved = -1, bPerfSaved = -1;
+    if (bDodgeSaved != _bShowDodge || bTauntSaved != _bShowTaunt || bPerfSaved != _bPerfMode) {
       if (bDodgeSaved >= 0) {
         [[NSUserDefaults standardUserDefaults] setBool:(_bShowDodge ? YES : NO) forKey:@"iosTouchShowDodge"];
         [[NSUserDefaults standardUserDefaults] setBool:(_bShowTaunt ? YES : NO) forKey:@"iosTouchShowTaunt"];
+        [[NSUserDefaults standardUserDefaults] setBool:(_bPerfMode ? YES : NO) forKey:@"iosTouchPerf"];
       }
       bDodgeSaved = _bShowDodge;
       bTauntSaved = _bShowTaunt;
+      bPerfSaved = _bPerfMode;
     }
   }
   [self syncLevels]; // (the list of levels closes once LEVEL is gone)
@@ -5694,6 +5705,7 @@ static void IOSTouch_SetSymbol(UILabel *l, NSString *name, CGFloat size, NSStrin
   if ([d objectForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY]) _bShowCamera = [d boolForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY] ? 1 : 0;
   _bShowDodge = [d boolForKey:@"iosTouchShowDodge"] ? 1 : 0;
   _bShowTaunt = [d boolForKey:@"iosTouchShowTaunt"] ? 1 : 0;
+  _bPerfMode = [d boolForKey:@"iosTouchPerf"] ? 1 : 0;
   bShowCameraSaved = _bShowCamera;
 }
 

@@ -272,6 +272,38 @@ static INT GIOSFramesLogged = 0;
 // Frames shown, for the touch overlay's FPS readout (SDLTouchIOS.cpp).
 extern "C" { unsigned int GIOSPresents = 0; }
 
+// Where a frame's time goes, summed over the 5 s the log's lines cover: the engine's whole tick and
+// the frame cap's sleep (SDLLaunch.cpp), the rendering between Lock and Unlock, and Present (the
+// copy to the window and the swap, which waits when the GPU is behind). The game's own work is the
+// tick less the rendering and Present. GPU lag: how long after a present its frame was done.
+extern "C" { double GIOSTickSec = 0.0, GIOSIdleSec = 0.0; }
+static DOUBLE GIOSGpuWaitSec = 0.0, GIOSDrawSec = 0.0, GIOSPresentSec = 0.0, GIOSLockStart = 0.0, GIOSGpuLagMs = 0.0;
+static DWORD GIOSGpuLagCount = 0;
+
+// The tray's PERF (iOS/touch/IOSTouch.m): while each frame draws, the costliest effects are off and
+// the world is drawn at 75% of the screen's size (scaled up; the HUD stays sharp). The player's own
+// settings are put back after every frame, so nothing lowered is ever saved or shown in the menus.
+extern "C" int IOSTouch_PerfMode(void);
+// Puts the player's settings back (in Lock, before the frame's own choice, and after Present).
+#define IOS_PERF_RESTORE() \
+	if( GIOSPerf.Lowered ) \
+	{ \
+		AmbientOcclusion		= GIOSPerf.AmbientOcclusion; \
+		ContactShadows			= GIOSPerf.ContactShadows; \
+		ScreenSpaceReflections	= GIOSPerf.ScreenSpaceReflections; \
+		DepthOfField			= GIOSPerf.DepthOfField; \
+		VolumetricFog			= GIOSPerf.VolumetricFog; \
+		GlobalIllumination		= GIOSPerf.GlobalIllumination; \
+		HeatHaze				= GIOSPerf.HeatHaze; \
+		ResolutionScale			= GIOSPerf.ResolutionScale; \
+		GIOSPerf.Lowered		= 0; \
+	}
+static struct
+{
+	UBOOL Lowered, AmbientOcclusion, ContactShadows, ScreenSpaceReflections, DepthOfField, VolumetricFog, GlobalIllumination, HeatHaze;
+	INT ResolutionScale;
+} GIOSPerf = { 0 };
+
 // The CAMERA (SDLCameraIOS.cpp, iOS/touch/IOSCapture.cpp): the frame as it goes to the screen.
 extern "C" void IOSCameraPresent(int Width,int Height);
 static GLuint GIOSReadFramebuffer = 0;
@@ -616,6 +648,25 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 	PrevViewValid	= FrameViewValid;
 	FrameViewValid	= 0;
 
+#ifdef SDL_PLATFORM_IOS
+	GIOSLockStart = appSeconds();
+	IOS_PERF_RESTORE();
+	if( IOSTouch_PerfMode() )
+	{
+		GIOSPerf.AmbientOcclusion		= AmbientOcclusion;
+		GIOSPerf.ContactShadows			= ContactShadows;
+		GIOSPerf.ScreenSpaceReflections	= ScreenSpaceReflections;
+		GIOSPerf.DepthOfField			= DepthOfField;
+		GIOSPerf.VolumetricFog			= VolumetricFog;
+		GIOSPerf.GlobalIllumination		= GlobalIllumination;
+		GIOSPerf.HeatHaze				= HeatHaze;
+		GIOSPerf.ResolutionScale		= ResolutionScale;
+		GIOSPerf.Lowered				= 1;
+		// Antialiasing stays: on Apple's tile-based GPUs it is cheap, and it hides the lower resolution's edges.
+		AmbientOcclusion = ContactShadows = ScreenSpaceReflections = DepthOfField = VolumetricFog = GlobalIllumination = HeatHaze = 0;
+		ResolutionScale = Min(ResolutionScale,75);
+	}
+#endif
 	// Window resizes and the menu's set ini reach the device without SetRes.
 	INT Samples = Antialiasing ? Min<INT>(4,MaxSamples) : 0;
 	CreateFramebuffer(Scene,Viewport->SizeX,Viewport->SizeY,Samples);
@@ -640,6 +691,11 @@ void UOpenGLRenderDevice::Unlock(FRenderInterface* RI)
 		for( TMultiMap<DWORD,FOpenGLProgram*>::TIterator It(Programs); It; ++It )
 			ProgramReady(It.Value(),1);
 	LockedViewport = NULL;
+#ifdef SDL_PLATFORM_IOS
+	if( GIOSLockStart > 0.0 )
+		GIOSDrawSec += appSeconds() - GIOSLockStart;
+	GIOSLockStart = 0.0;
+#endif
 }
 
 void UOpenGLRenderDevice::ResolveFramebuffer(FOpenGLFramebuffer& F,UBOOL Depth)
@@ -755,6 +811,9 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 	SDL_Window* Window = SDL_GL_GetCurrentWindow();
 	if( !Scene.Framebuffer || !Window )
 		return;
+#ifdef SDL_PLATFORM_IOS
+	const DOUBLE PresentStart = appSeconds();
+#endif
 	ResolveFramebuffer(Scene);
 
 	int Width = Scene.Width, Height = Scene.Height;
@@ -846,6 +905,8 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 					debugf(TEXT("iOS: GPU fence wait failed, GL error 0x%x"),glGetError());
 				if( GpuReported )
 					debugf(TEXT("iOS: the GPU finished again after %u ms"),Now - GpuFenceSent);
+				GIOSGpuLagMs += Now - GpuFenceSent;
+				GIOSGpuLagCount++;
 				glDeleteSync(GpuFence);
 				GpuFence = NULL;
 				GpuReported = 0;
@@ -865,13 +926,27 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			GpuFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
 			GpuFenceSent = Now;
 		}
+		GIOSPresentSec += appSeconds() - PresentStart;
 		if( !PeriodStart )
+		{
 			PeriodStart = Now;
+			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSGpuLagCount = 0;
+		}
 		else if( Now - PeriodStart >= 5000 )
 		{
 			debugf(TEXT("iOS: %u presents, %u failed, %u with the GPU over a second behind, GL error 0x%x"),Presents,SwapFails,LateGpu,glGetError());
+			// Per frame, in ms. The game's work: the tick less its rendering and Present.
+			const DOUBLE PerFrame = Presents ? 1000.0 / Presents : 0.0;
+			const DOUBLE Game = Max(0.0,GIOSTickSec - GIOSDrawSec - GIOSPresentSec - GIOSGpuWaitSec);
+			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms, present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
+				Game * PerFrame,GIOSDrawSec * PerFrame,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
+				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,
+				GIOSPerf.Lowered ? TEXT("on") : TEXT("off"),ResolutionScale);
 			PeriodStart = Now;
 			Presents = SwapFails = LateGpu = 0;
+			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSGpuLagCount = 0;
 		}
 	}
 #else
@@ -881,14 +956,29 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 	// Waiting for the previous frame keeps the driver from queueing more, each queued frame is input lag.
 	if( FrameFence )
 	{
+#ifdef SDL_PLATFORM_IOS
+		const DOUBLE WaitStart = appSeconds();
+#endif
 		glClientWaitSync(FrameFence,GL_SYNC_FLUSH_COMMANDS_BIT,100000000);
 		glDeleteSync(FrameFence);
 		FrameFence = NULL;
+#ifdef SDL_PLATFORM_IOS
+		GIOSGpuWaitSec += appSeconds() - WaitStart;
+#endif
 	}
 #ifndef __EMSCRIPTEN__
 	// WebGL caps the wait at MAX_CLIENT_WAIT_TIMEOUT_WEBGL, usually 0, and the browser only presents once the frame returns.
-	if( ReduceMouseLag )
+	UBOOL WaitNext = ReduceMouseLag;
+#ifdef SDL_PLATFORM_IOS
+	// PERF: the CPU starts the next frame while the GPU draws this one (a frame more of input lag).
+	if( IOSTouch_PerfMode() )
+		WaitNext = 0;
+#endif
+	if( WaitNext )
 		FrameFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+#endif
+#ifdef SDL_PLATFORM_IOS
+	IOS_PERF_RESTORE();
 #endif
 
 	unguard;

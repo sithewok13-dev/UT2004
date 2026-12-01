@@ -15,6 +15,8 @@ Revision history:
 #include "SDLLaunchPrivate.h"
 #if __IOS__
 extern "C" int IOSTouch_MaxFps(void);
+// The 5 s timing lines' sums (OpenGLRenderDevice.cpp): the whole tick and the frame cap's sleep.
+extern "C" double GIOSTickSec, GIOSIdleSec;
 #endif
 
 #if __STATIC_LINK
@@ -458,7 +460,13 @@ inline void	CMainLoop::RunLoop(void)
 	//Update.
 	if( GDeltaTime < 0.f )
 		GDeltaTime = 1 / 20.f;
+#if __IOS__
+	const DOUBLE TickStart = appSeconds();
+#endif
 	Engine->Tick( GDeltaTime );
+#if __IOS__
+	GIOSTickSec += appSeconds() - TickStart;
+#endif
 	// sjs --- engine::tick may load a new map and cause the timing to be reset (this is a good thing)
 	if( appSeconds() < NewTime )
            SecondStartTime = NewTime = GCurrentTime = appSeconds();
@@ -505,8 +513,11 @@ inline void	CMainLoop::RunLoop(void)
 			DOUBLE Delta = 1.0 / MaxTickRate - (appSeconds() - OldTime);
 			if( Delta > 0.0 )
 #if __IOS__
+			{
 				// A sleep would hold the touches back, see UnIOS.cpp.
 				appSleep( (FLOAT)Delta );
+				GIOSIdleSec += Delta;
+			}
 #else
 				SDL_DelayPrecise( (Uint64)(Delta * 1000000000.0) );
 #endif
