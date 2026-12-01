@@ -4543,6 +4543,12 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
       [sl addTarget:self action:@selector(opacitySlid:) forControlEvents:UIControlEventValueChanged];
       [sl addTarget:self action:@selector(opacityLifted:)
           forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+      // (UT2004) held still half a second: back to its default, as a tap on the row's name
+      UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(opacitySliderHeld:)];
+      hold.minimumPressDuration = 0.5;
+      hold.allowableMovement = 8.0;
+      hold.cancelsTouchesInView = NO;
+      [sl addGestureRecognizer:hold];
       [opacityBack addSubview:sl];
       UILabel *value = [[UILabel alloc] initWithFrame:CGRectMake(IOSTOUCH_OPACITY_PANEL_W - IOSTOUCH_OPACITY_VALUE_W - 6, 0,
                                                                  IOSTOUCH_OPACITY_VALUE_W, IOSTOUCH_OPACITY_ROW_H)];
@@ -4903,6 +4909,19 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   else _fOpacity = IOSTouch_OpacityStep(slider.value);
   [self refreshButtonLooks];
   if (!bHud) [self refreshStick];
+}
+
+// (UT2004) a slider held still: that row back to its default, kept
+- (void)opacitySliderHeld:(UILongPressGestureRecognizer *)hold
+{
+  if (hold.state != UIGestureRecognizerStateBegan || ![hold.view isKindOfClass:[UISlider class]]) return;
+  UISlider *slider = (UISlider *)hold.view;
+  const int bHud = (slider == hudOpacitySlider);
+  [self hudRowNameTapped:hudRowName[bHud ? IOSTOUCH_HUDROW_HUD : IOSTOUCH_HUDROW_BUTTONS]];
+  slider.value = bHud ? _fHudOpacity : _fOpacity;
+  if (bHud) IOSTouch_SetHudOpacity(_fHudOpacity, 1);
+  else [[NSUserDefaults standardUserDefaults] setFloat:_fOpacity forKey:IOSTOUCH_OPACITY_DEFAULTS_KEY];
+  IOSTouch_Message(bHud ? "HUD opacity: back to the default" : "Button opacity: back to the default");
 }
 
 - (void)opacityLifted:(UISlider *)slider

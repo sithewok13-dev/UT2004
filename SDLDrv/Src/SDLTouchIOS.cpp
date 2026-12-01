@@ -651,11 +651,24 @@ static void AllCheatsOff( USDLViewport* Viewport, APlayerController* PC )
 }
 
 // The main cheat for the player's current body: god mode on or off, and everything given.
+// A player character (UnrealGame.UnrealPawn and below): not a vehicle, and not the Redeemer's
+// guided warhead, a Pawn the player steers.
+static UBOOL IsCharacter( APawn* Pawn )
+{
+	static const FName UnrealPawn( TEXT("UnrealPawn") );
+	for( UClass* C = Pawn ? Pawn->GetClass() : NULL; C; C = C->GetSuperClass() )
+		if( C->GetFName() == UnrealPawn )
+			return 1;
+	return 0;
+}
+
 static void ApplyMainCheat( USDLViewport* Viewport, APlayerController* PC, UBOOL On )
 {
 	if( (PC->bGodMode != 0) != (On != 0) )
 		Viewport->Exec( TEXT("GOD"), *GLog );
-	if( On && PC->Pawn && !PC->Pawn->IsA( AVehicle::StaticClass() ) )
+	// Weapons for characters only: given to the warhead, its HUD drew a Redeemer in its hand
+	// under the guidance scope.
+	if( On && IsCharacter( PC->Pawn ) )
 		Viewport->Exec( TEXT("LOADED"), *GLog );
 }
 
@@ -912,7 +925,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		CheatPawn = IOSTouch_CheatOn() ? PC->Pawn : NULL;
 		// Ammo kept full: AllAmmo tops most weapons up to 999 but skips the Redeemer (its
 		// SuperMaxOutAmmo does nothing), and what is fired runs down.
-		if( IOSTouch_CheatOn() && PC->Pawn )
+		if( IOSTouch_CheatOn() && IsCharacter( PC->Pawn ) )
 			for( AInventory* Inv = PC->Pawn->Inventory; Inv; Inv = Inv->Inventory )
 				if( AWeapon* W = Cast<AWeapon>( Inv ) )
 					for( INT m=0; m<2; m++ )
