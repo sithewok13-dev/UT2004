@@ -7,11 +7,14 @@ if(IOS)
   # (IOSCapture, IOSPhotos.mm: Objective-C++).
   enable_language(OBJC OBJCXX)
   add_library(iostouch STATIC ${CMAKE_SOURCE_DIR}/iOS/touch/IOSTouch.m ${CMAKE_SOURCE_DIR}/iOS/touch/IOSAudioSession.m
-    ${CMAKE_SOURCE_DIR}/iOS/touch/IOSCapture.cpp ${CMAKE_SOURCE_DIR}/iOS/touch/IOSPhotos.mm)
+    ${CMAKE_SOURCE_DIR}/iOS/touch/IOSCapture.cpp ${CMAKE_SOURCE_DIR}/iOS/touch/IOSPhotos.mm
+    ${CMAKE_SOURCE_DIR}/iOS/touch/IOSAngle.cpp)
   target_include_directories(iostouch PUBLIC ${CMAKE_SOURCE_DIR}/iOS/touch)
   target_compile_options(iostouch PRIVATE $<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>)
+  # IOSAngle.cpp: the game's GL context on ANGLE (OpenGL ES 3 on Metal).
+  target_include_directories(iostouch PRIVATE ${GLES3_INCLUDE_DIR})
   target_link_libraries(iostouch PRIVATE SDL3::SDL3
-    PUBLIC "-framework UIKit" "-framework QuartzCore" "-framework CoreMotion" "-framework AudioToolbox" "-framework AVFoundation" "-framework Photos" "-framework ImageIO")
+    PUBLIC ${GLES_TARGET} "-framework Metal" "-framework UIKit" "-framework QuartzCore" "-framework CoreMotion" "-framework AudioToolbox" "-framework AVFoundation" "-framework Photos" "-framework ImageIO")
   target_sources(SDLDrv PRIVATE Src/SDLTouchIOS.cpp Src/SDLCameraIOS.cpp)
   target_link_libraries(SDLDrv PRIVATE iostouch)
 endif()

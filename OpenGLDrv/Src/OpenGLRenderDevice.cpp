@@ -266,6 +266,13 @@ void UOpenGLRenderDevice::ResetStateCache()
 }
 
 #ifdef SDL_PLATFORM_IOS
+// The game draws through ANGLE on Metal, not Apple's OpenGL ES (iOS/touch/IOSAngle.h): its context,
+// window surface and present stand in for SDL_GL_*'s. The window's framebuffer is ANGLE's default one, 0.
+#include "IOSAngle.h"
+#define SDL_GL_GetCurrentWindow()		IOSAngle_Window()
+#define SDL_GL_GetProcAddress(Name)		IOSAngle_GetProcAddress(Name)
+#define SDL_GL_SetSwapInterval(Interval)	IOSAngle_SetSwapInterval(Interval)
+#define SDL_GL_SwapWindow(Window)		IOSAngle_SwapBuffers()
 // The framebuffer SDL's view drew into when the context was made, in case the window property lacks it.
 static GLint GIOSViewFramebuffer = 0;
 static INT GIOSFramesLogged = 0;
@@ -339,8 +346,7 @@ UBOOL UOpenGLRenderDevice::InitContext()
 	// Nothing of the engine's is bound yet, so this is SDL's.
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING,&GIOSViewFramebuffer);
 	GIOSFramesLogged = 0;
-	debugf(TEXT("iOS: view framebuffer %i, window property %i"),GIOSViewFramebuffer,
-		(INT)SDL_GetNumberProperty(SDL_GetWindowProperties(SDL_GL_GetCurrentWindow()),SDL_PROP_WINDOW_UIKIT_OPENGL_FRAMEBUFFER_NUMBER,-1));
+	debugf(TEXT("iOS: graphics: ANGLE on Metal, view framebuffer %i"),GIOSViewFramebuffer);
 #endif
 	debugf(TEXT("GL_VENDOR     : %s"),appFromAnsi((const ANSICHAR*)glGetString(GL_VENDOR)));
 	debugf(TEXT("GL_RENDERER   : %s"),appFromAnsi((const ANSICHAR*)glGetString(GL_RENDERER)));
@@ -821,9 +827,8 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 	// On iOS the window is a framebuffer object SDL made, there is no default one.
 	GLuint WindowFramebuffer = 0;
 #ifdef SDL_PLATFORM_IOS
-	WindowFramebuffer = (GLuint)SDL_GetNumberProperty(SDL_GetWindowProperties(Window),SDL_PROP_WINDOW_UIKIT_OPENGL_FRAMEBUFFER_NUMBER,0);
-	if( !WindowFramebuffer )
-		WindowFramebuffer = (GLuint)GIOSViewFramebuffer;
+	// ANGLE's window surface is the default framebuffer.
+	WindowFramebuffer = (GLuint)GIOSViewFramebuffer;
 #endif
 	// Depth is not needed past the frame and the copy covers the whole window.
 	GLenum DepthStencil = GL_DEPTH_STENCIL_ATTACHMENT, Color = WindowFramebuffer ? GL_COLOR_ATTACHMENT0 : GL_COLOR;
@@ -844,10 +849,10 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 		GIOSFramesLogged++;
 		glBindFramebuffer(GL_FRAMEBUFFER,WindowFramebuffer);
 		GLint RenderbufferWidth = 0, RenderbufferHeight = 0;
-		glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&RenderbufferWidth);
+		glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,WindowFramebuffer ? GL_COLOR_ATTACHMENT0 : GL_BACK,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&RenderbufferWidth);
 		GLint Type = RenderbufferWidth;
 		RenderbufferWidth = 0;
-		GLint Renderbuffer = (GLint)SDL_GetNumberProperty(SDL_GetWindowProperties(Window),SDL_PROP_WINDOW_UIKIT_OPENGL_RENDERBUFFER_NUMBER,0);
+		GLint Renderbuffer = 0;
 		if( Renderbuffer )
 		{
 			glBindRenderbuffer(GL_RENDERBUFFER,Renderbuffer);
@@ -883,8 +888,7 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 		// SDL presents whatever renderbuffer is bound, expecting its own still to be. A render target
 		// made mid-match (its depth) left another bound: every present failed with GL_INVALID_OPERATION
 		// from then on, the picture froze and the frames ran on unthrottled.
-		if( GLuint ViewRenderbuffer = (GLuint)SDL_GetNumberProperty(SDL_GetWindowProperties(Window),SDL_PROP_WINDOW_UIKIT_OPENGL_RENDERBUFFER_NUMBER,0) )
-			glBindRenderbuffer(GL_RENDERBUFFER,ViewRenderbuffer);
+		// (Apple's OpenGL ES only: ANGLE's present doesn't depend on the bound renderbuffer.)
 		if( !SDL_GL_SwapWindow(Window) )
 		{
 			SwapFails++;

@@ -4,7 +4,8 @@ ut_module(OpenGLDrv SHARED
   DEPS Engine)
 target_link_libraries(OpenGLDrv PRIVATE SDL3::SDL3 ${GLES_TARGET} ${SQUISH_TARGET})
 if(IOS)
-  target_include_directories(OpenGLDrv PRIVATE ${GLES3_INCLUDE_DIR})
+  # ANGLE's headers before the SDK's; IOSAngle.h (iOS/touch) for the context and the present.
+  target_include_directories(OpenGLDrv BEFORE PRIVATE ${GLES3_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/iOS/touch)
 endif()
 if(WIN32)
   # CMake copies no runtime DLLs on its own, and SDL loads libEGL by name.

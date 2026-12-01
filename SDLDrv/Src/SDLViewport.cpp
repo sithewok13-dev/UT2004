@@ -18,6 +18,9 @@
 
 #include "GamepadMotion.hpp"
 #include "SDLDrv.h"
+#if __IOS__
+#include "IOSAngle.h"
+#endif
 
 // Duplicated here for convenience.
 enum EEditorMode
@@ -1741,9 +1744,16 @@ UBOOL USDLViewport::ResizeViewport( DWORD NewBlitFlags, INT InNewX, INT InNewY, 
 	// A null render device may have opened the window first.
 	if( (NewBlitFlags & BLIT_OpenGL) && !Client->GLContext )
 	{
+#if __IOS__
+		// ANGLE on Metal, not Apple's OpenGL ES (iOS/touch/IOSAngle.h). GLContext only marks that there is one.
+		if( !IOSAngle_CreateContext( Client->Window ) )
+			appErrorf( TEXT("Couldn't start the graphics (ANGLE): %s"), appFromAnsi(IOSAngle_GetError()) );
+		Client->GLContext = (SDL_GLContext)1;
+#else
 		Client->GLContext = SDL_GL_CreateContext( Client->Window );
 		if( !Client->GLContext )
 			appErrorf( TEXT("Couldn't create OpenGL context: %s"), appFromAnsi(SDL_GetError()) );
+#endif
 	}
 
 	// User resizing already gave the window its size.

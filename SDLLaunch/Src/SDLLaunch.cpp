@@ -15,6 +15,7 @@ Revision history:
 #include "SDLLaunchPrivate.h"
 #if __IOS__
 extern "C" int IOSTouch_MaxFps(void);
+#include "IOSAngle.h"
 // The 5 s timing lines' sums (OpenGLRenderDevice.cpp): the whole tick and the frame cap's sleep.
 extern "C" double GIOSTickSec, GIOSIdleSec;
 #endif
@@ -498,7 +499,11 @@ inline void	CMainLoop::RunLoop(void)
 	{		
 		FLOAT MaxTickRate = Engine->GetMaxTickRate();
 		// Nobody sees a minimized or covered window, so it does not need more frames than the game needs ticks.
+#if __IOS__
+		SDL_Window* Window = IOSAngle_Window();
+#else
 		SDL_Window* Window = SDL_GL_GetCurrentWindow();
+#endif
 		if( Window && (SDL_GetWindowFlags( Window ) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) )
 			MaxTickRate = MaxTickRate > 0.f ? Min( MaxTickRate, 30.f ) : 30.f;
 #if __IOS__

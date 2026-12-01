@@ -26,7 +26,9 @@ if(IOS)
   # The content comes as a .tar.xz on first run, or as an archive the player puts in the app's folder.
   target_sources(SDLLaunch PRIVATE Src/SDLLaunchIOS.cpp Src/SDLLaunchTar.cpp)
   target_link_libraries(SDLLaunch PRIVATE LibLZMA::LibLZMA OpenSSL::SSL)
-  target_include_directories(SDLLaunch PRIVATE ${GLES3_INCLUDE_DIR})
+  target_include_directories(SDLLaunch BEFORE PRIVATE ${GLES3_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/iOS/touch)
+  # ANGLE's frameworks go in the app's Frameworks folder (iOS/CMakeLists.txt), their install names are @rpath ones.
+  target_link_options(SDLLaunch PRIVATE "-Wl,-rpath,@executable_path/Frameworks")
 endif()
 if(NOT EMSCRIPTEN)
   # Both are C libraries, so unlike IpDrv's C++ ones they are safe in the executable before the allocator is set.

@@ -41,6 +41,11 @@ add_custom_target(ut_ipa
   COMMAND sips -z 180 180 ${UT_ICON} --out ${UT_APP}/AppIcon60x60@3x.png
   COMMAND sips -z 152 152 ${UT_ICON} --out ${UT_APP}/AppIcon76x76@2x~ipad.png
   COMMAND sips -z 167 167 ${UT_ICON} --out ${UT_APP}/AppIcon83.5x83.5@2x~ipad.png
+  # ANGLE (OpenGL ES 3 on Metal), which the game draws with: found through the executable's rpath.
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${UT_APP}/Frameworks
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${UT_APP}/Frameworks
+  COMMAND cp -R ${ANGLE_FRAMEWORKS} ${UT_APP}/Frameworks/
+  COMMAND chmod -R u+w ${UT_APP}/Frameworks
   ${UT_SIGN}
   COMMAND ${CMAKE_COMMAND} -E rm -rf ${UT_IPA_DIR}/Payload ${CMAKE_BINARY_DIR}/UT2004.ipa
   COMMAND ${CMAKE_COMMAND} -E make_directory ${UT_IPA_DIR}/Payload/UT2004.app

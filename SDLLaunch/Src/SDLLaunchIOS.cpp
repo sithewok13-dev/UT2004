@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "SDLLaunchPrivate.h"
+#include "IOSAngle.h"
 
 // IpDrv/Src/AppleTrust.cpp
 CURLcode AppleSslContext(CURL*, void* SslCtx, void*);
@@ -59,15 +60,13 @@ void InitSplash(const TCHAR *filename)
         SDL_DestroySurface(bmp);
         return;
     }
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+    // A Metal window: the splash is drawn with SDL's Metal renderer, the game with ANGLE on Metal
+    // (iOS/touch/IOSAngle.h). SDL is built without OpenGL here (triplets/arm64-ios.cmake).
     // SDLDrv destroys the renderer when it adopts the window. Without high pixel density the game would
     // draw at a third of the resolution on most iPhones, ResolutionScale is how the player trades it for speed.
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
-    if (SDL_CreateWindowAndRenderer("UT2004", 0, 0, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
+    if (SDL_CreateWindowAndRenderer("UT2004", 0, 0, SDL_WINDOW_METAL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
     {
         SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, bmp);
         int w, h;
@@ -197,7 +196,7 @@ void WaitWhileInBackground()
     }
     if (!SDL_GetAtomicInt(&InBackground))
         return;
-    if (SDL_GL_GetCurrentContext())
+    if (IOSAngle_IsCurrent())
         glFinish();
     // A suspended app can be ended without notice, so the settings are saved now.
     if (GConfig)

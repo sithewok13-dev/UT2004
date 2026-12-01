@@ -219,9 +219,22 @@ if(WIN32 OR ANDROID OR IOS OR EMSCRIPTEN)
     # OpenAL Soft is linked in, iOS apps can only load their own code as signed frameworks.
     find_package(OpenAL CONFIG REQUIRED)
     find_package(LibLZMA REQUIRED)
-    # Apple's OpenGL ES 3 implements the Khronos API, so the code builds against the Khronos headers like elsewhere.
-    find_path(GLES3_INCLUDE_DIR GLES3/gl3.h REQUIRED)
-    set(GLES_TARGET "-framework OpenGLES")
+    # ANGLE (OpenGL ES 3 on Metal) instead of Apple's deprecated OpenGL ES, whose cost per draw call
+    # held the frame rate down. CI builds it (.github/workflows/ci.yml) and points ANGLE_ROOT at
+    # include/ plus out/ios/lib{EGL,GLESv2}.framework; the app carries both frameworks (iOS/CMakeLists.txt).
+    set(ANGLE_ROOT "$ENV{ANGLE_ROOT}" CACHE PATH "A prebuilt ANGLE for iOS: include/ and out/ios/lib{EGL,GLESv2}.framework")
+    if(NOT EXISTS "${ANGLE_ROOT}/include/EGL/egl.h" OR NOT EXISTS "${ANGLE_ROOT}/out/ios/libGLESv2.framework/libGLESv2")
+      message(FATAL_ERROR "ANGLE not found at '${ANGLE_ROOT}': set ANGLE_ROOT (see the ANGLE steps in .github/workflows/ci.yml)")
+    endif()
+    set(GLES3_INCLUDE_DIR ${ANGLE_ROOT}/include)
+    set(ANGLE_FRAMEWORKS ${ANGLE_ROOT}/out/ios/libEGL.framework ${ANGLE_ROOT}/out/ios/libGLESv2.framework)
+    foreach(lib EGL GLESv2)
+      add_library(angle_${lib} SHARED IMPORTED GLOBAL)
+      set_target_properties(angle_${lib} PROPERTIES FRAMEWORK TRUE
+        IMPORTED_LOCATION ${ANGLE_ROOT}/out/ios/lib${lib}.framework/lib${lib}
+        INTERFACE_INCLUDE_DIRECTORIES ${ANGLE_ROOT}/include)
+    endforeach()
+    set(GLES_TARGET angle_GLESv2 angle_EGL)
   elseif(WIN32)
     find_package(OpenAL CONFIG REQUIRED)
     find_package(unofficial-angle CONFIG REQUIRED)

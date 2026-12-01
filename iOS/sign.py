@@ -22,6 +22,11 @@ def main():
     with tempfile.NamedTemporaryFile('wb', suffix='.plist', delete=False) as f:
         plistlib.dump(profile['Entitlements'], f)
     try:
+        # The embedded frameworks (ANGLE's) first: the app's signature covers theirs.
+        frameworks = os.path.join(a.app, 'Frameworks')
+        for name in sorted(os.listdir(frameworks)) if os.path.isdir(frameworks) else []:
+            subprocess.check_call(['codesign', '--force', '--sign', a.identity, '--timestamp=none',
+                                   os.path.join(frameworks, name)])
         subprocess.check_call(['codesign', '--force', '--sign', a.identity, '--entitlements', f.name,
                                '--timestamp=none', '--generate-entitlement-der', a.app])
     finally:
