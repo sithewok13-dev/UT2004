@@ -7,6 +7,9 @@
 =============================================================================*/
 
 #include "EnginePrivate.h"
+#ifdef __IOS__
+extern "C" { extern FLOAT GIOSDrawDistanceScale; extern INT GIOSDecoThin; } // (UnRenderVisibility.cpp)
+#endif
 #include <math.h>
 
 #include "UnRenderPrivate.h"
@@ -3802,12 +3805,21 @@ void ATerrainInfo::RenderDecorations(FLevelSceneNode* SceneNode,FRenderInterface
 			// Bail out if sector too far away.
 			const FVector&	SectorLocation	= DecoLayerData(LayerIndex).Sectors(SectorIndices[s]).Location;
 			const FLOAT&	SectorRadius	= DecoLayerData(LayerIndex).Sectors(SectorIndices[s]).Radius;
-			if ( FDistSquared( Origin, SectorLocation ) > Square(DecoLayer.FadeoutRadius.Max + MaxMeshExtent + SectorRadius) )
+			// (iOS PERF: decorations fade out sooner, GIOSDrawDistanceScale, and every other one is left out.)
+			FLOAT FadeMin = DecoLayer.FadeoutRadius.Min, FadeMax = DecoLayer.FadeoutRadius.Max;
+#ifdef __IOS__
+			if( GIOSDrawDistanceScale > 0.f && GIOSDrawDistanceScale < 1.f )
+			{
+				FadeMin *= GIOSDrawDistanceScale;
+				FadeMax *= GIOSDrawDistanceScale;
+			}
+#endif
+			if ( FDistSquared( Origin, SectorLocation ) > Square(FadeMax + MaxMeshExtent + SectorRadius) )
 				continue;
 
 			FLOAT RMaxMin = 1.f;
-			if ( DecoLayer.FadeoutRadius.Max - DecoLayer.FadeoutRadius.Min )
-				RMaxMin /= DecoLayer.FadeoutRadius.Max - DecoLayer.FadeoutRadius.Min;
+			if ( FadeMax - FadeMin )
+				RMaxMin /= FadeMax - FadeMin;
 	
 			FDecoInfo* DecoInfo = &DecoLayerData(LayerIndex).Sectors(SectorIndices[s]).DecoInfo(0);
 			
@@ -3818,7 +3830,11 @@ void ATerrainInfo::RenderDecorations(FLevelSceneNode* SceneNode,FRenderInterface
                 DecoInfo->TempScale.Y	= Distance; // sjs
 								
 				// Don't render if too far away.
-				if ( Distance > DecoLayer.FadeoutRadius.Max )
+				if ( Distance > FadeMax
+#ifdef __IOS__
+					|| (GIOSDecoThin && (DecoIndex & 1))
+#endif
+					)
 				{
 					DecoInfo->TempScale.X = -1.f;
 					DecoInfo++;
@@ -3826,8 +3842,8 @@ void ATerrainInfo::RenderDecorations(FLevelSceneNode* SceneNode,FRenderInterface
 				}
 
 				FLOAT DistanceScale = 1.f;	
-				if ( Distance > DecoLayer.FadeoutRadius.Min )
-					DistanceScale = 1 - (Distance - DecoLayer.FadeoutRadius.Min) * RMaxMin;
+				if ( Distance > FadeMin )
+					DistanceScale = 1 - (Distance - FadeMin) * RMaxMin;
 				
 				DecoInfo->Distance		= (DecoInfo->Distance & 0xFFFF) | (appTrunc(Distance) << 16);
 				DecoInfo->TempScale.X	= DistanceScale;

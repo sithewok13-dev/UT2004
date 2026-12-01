@@ -1678,7 +1678,7 @@ static void IOSTouch_UseTrayButton(int button)
   }
   else if (kind == KIND_PERFSWITCH) {
     _bPerfMode = !_bPerfMode;
-    IOSTouch_Message(_bPerfMode ? "PERF on: lighter effects, the world at 75% resolution" : "PERF off: full graphics");
+    IOSTouch_Message(_bPerfMode ? "PERF on: shorter draw distance, less grass, simple shadows, lighter effects" : "PERF off: full graphics");
   }
   else if (kind == KIND_CHEATSWITCH) {
     IOSTouch_UseCheatSwitch();

@@ -666,6 +666,72 @@ static void TapKey( USDLViewport* Viewport, EInputKey Key )
 	Viewport->CauseInputEvent( Key, IST_Release );
 }
 
+/*-----------------------------------------------------------------------------
+	PERF (the tray's switch; the renderer does its part in OpenGLRenderDevice.cpp):
+	draw less. Things the level gives a cull distance are drawn to 65% of it, and
+	terrain decorations (grass, plants) fade out as much sooner and are thinned to
+	half (UnRenderVisibility.cpp, UnTerrain.cpp); characters' shadows are simple
+	blobs (no picture of each character drawn for its shadow every frame); the
+	level's detail mode is Low (fewer particles in effects). All put back when it
+	goes off.
+-----------------------------------------------------------------------------*/
+
+extern "C" { extern FLOAT GIOSDrawDistanceScale; extern INT GIOSDecoThin; }
+static TArray<UShadowBitmapMaterial*> GPerfBlobbed;	// shadows PERF made blobs
+static ALevelInfo* GPerfLevel = NULL;				// the level whose detail mode PERF lowered
+static BYTE GPerfSavedDetail = 0;
+
+static void ApplyPerf( APlayerController* PC )
+{
+	const UBOOL On = IOSTouch_PerfMode() != 0;
+	GIOSDrawDistanceScale = On ? 0.65f : 1.f;
+	GIOSDecoThin = On;
+
+	// Shadows: new characters' too, so looked for again each second.
+	static DOUBLE NextScan = 0.0;
+	if( On && appSeconds() >= NextScan )
+	{
+		NextScan = appSeconds() + 1.0;
+		for( TObjectIterator<UShadowBitmapMaterial> It; It; ++It )
+			if( !It->bBlobShadow && !It->Invalid )
+			{
+				It->bBlobShadow = 1;
+				It->Dirty = 1;
+				GPerfBlobbed.AddUniqueItem( *It );
+			}
+	}
+	else if( !On && GPerfBlobbed.Num() )
+	{
+		// Only the ones still there (a level change frees them).
+		for( TObjectIterator<UShadowBitmapMaterial> It; It; ++It )
+			if( GPerfBlobbed.FindItemIndex( *It ) != INDEX_NONE )
+			{
+				It->bBlobShadow = 0;
+				It->Dirty = 1;
+			}
+		GPerfBlobbed.Empty();
+		NextScan = 0.0;
+	}
+
+	// Detail mode (0: Low). A new level starts from the player's own setting.
+	ALevelInfo* Level = PC ? PC->Level : NULL;
+	if( On && Level )
+	{
+		if( GPerfLevel != Level )
+		{
+			GPerfLevel = Level;
+			GPerfSavedDetail = Level->DetailMode;
+		}
+		Level->DetailMode = 0;
+	}
+	else if( !On && GPerfLevel )
+	{
+		if( GPerfLevel == Level )
+			Level->DetailMode = GPerfSavedDetail;
+		GPerfLevel = NULL;
+	}
+}
+
 void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 {
 	guard(USDLViewport::IOSTouchFrame);
@@ -673,6 +739,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	static UBOOL PadGyroOff = 0;
 	static UBOOL WasNext = 0, WasPrev = 0;
 	static INT LastPick = -1, UseFrames = 0;
+
+	ApplyPerf( Actor );
 
 	// Tilt aiming is the overlay's GYRO (off by default), not the pad's.
 	if( !PadGyroOff )

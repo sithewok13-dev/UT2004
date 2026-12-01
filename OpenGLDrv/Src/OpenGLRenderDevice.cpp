@@ -276,7 +276,7 @@ extern "C" { unsigned int GIOSPresents = 0; }
 // the frame cap's sleep (SDLLaunch.cpp), the rendering between Lock and Unlock, and Present (the
 // copy to the window and the swap, which waits when the GPU is behind). The game's own work is the
 // tick less the rendering and Present. GPU lag: how long after a present its frame was done.
-extern "C" { double GIOSTickSec = 0.0, GIOSIdleSec = 0.0; }
+extern "C" { double GIOSTickSec = 0.0, GIOSIdleSec = 0.0; unsigned int GIOSDrawCalls = 0; }
 static DOUBLE GIOSGpuWaitSec = 0.0, GIOSDrawSec = 0.0, GIOSPresentSec = 0.0, GIOSLockStart = 0.0, GIOSGpuLagMs = 0.0;
 static DWORD GIOSGpuLagCount = 0;
 
@@ -931,6 +931,7 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 		{
 			PeriodStart = Now;
 			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSDrawCalls = 0;
 			GIOSGpuLagCount = 0;
 		}
 		else if( Now - PeriodStart >= 5000 )
@@ -939,13 +940,14 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			// Per frame, in ms. The game's work: the tick less its rendering and Present.
 			const DOUBLE PerFrame = Presents ? 1000.0 / Presents : 0.0;
 			const DOUBLE Game = Max(0.0,GIOSTickSec - GIOSDrawSec - GIOSPresentSec - GIOSGpuWaitSec);
-			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms, present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
-				Game * PerFrame,GIOSDrawSec * PerFrame,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
+			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms (%u draw calls), present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
+				Game * PerFrame,GIOSDrawSec * PerFrame,Presents ? GIOSDrawCalls / Presents : 0,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
 				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,
 				GIOSPerf.Lowered ? TEXT("on") : TEXT("off"),ResolutionScale);
 			PeriodStart = Now;
 			Presents = SwapFails = LateGpu = 0;
 			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSDrawCalls = 0;
 			GIOSGpuLagCount = 0;
 		}
 	}

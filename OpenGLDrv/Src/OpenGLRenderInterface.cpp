@@ -2,6 +2,9 @@
 // right before each draw.
 
 #include "OpenGLDrv.h"
+#ifdef SDL_PLATFORM_IOS
+extern "C" unsigned int GIOSDrawCalls; // (the log's 5 s timing line, OpenGLRenderDevice.cpp)
+#endif
 
 FOpenGLRenderInterface::FOpenGLRenderInterface(UOpenGLRenderDevice* InRenDev)
 :	RenDev(InRenDev), Viewport(NULL), SavedStateIndex(0), PrecacheMode(PRECACHE_All), FocusDiopters(0.f), FocusTime(0.0), ViewFog(0,0,0,0), FogUp(0,0,1), FogTime(0.0), DynamicStride(0), DynamicSize(0), DynamicComponents(0), DynamicIndices(NULL), DynamicIndicesFirst(0), ProbeMap(NAME_None)
@@ -897,6 +900,9 @@ void FOpenGLRenderInterface::DrawPrimitive(EPrimitiveType PrimitiveType,INT Firs
 		}
 		else
 			glDrawArrays(Mode,FirstIndex,Count);
+#ifdef SDL_PLATFORM_IOS
+		GIOSDrawCalls++;
+#endif
 	}
 	if( DepthPass || ReflectivityPass )
 		glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,RenDev->GL.AlphaMask);

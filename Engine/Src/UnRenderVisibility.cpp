@@ -38,6 +38,11 @@ static FORCEINLINE float BoxDistanceSqr( FDynamicActor* DynamicActor, FVector& O
 }
 
 static FLOAT CullDistanceFOVBias;
+#ifdef __IOS__
+// The touch tray's PERF (SDLTouchIOS.cpp), set every frame: how far things the level gives a cull
+// distance are drawn (1: as the level says), and terrain decorations (grass, plants) thinned to half.
+extern "C" { FLOAT GIOSDrawDistanceScale = 1.f; INT GIOSDecoThin = 0; }
+#endif
 static FORCEINLINE UBOOL CheckCullDistance( FVector& ViewOrigin, FDynamicActor* DynamicActor, UViewport* pVP ) // sjs
 {
     if( DynamicActor->Actor->CullDistance <= 0.0f || pVP->Precaching == 1)
@@ -1474,6 +1479,11 @@ void RenderLevel(FLevelSceneNode* SceneNode,FRenderInterface* RI)
     
 	CullDistanceFOVBias = appTan(Clamp<FLOAT>(SceneNode->Viewport->Actor->FovAngle, 10.0f, 85.0f)*(PI/360.f));
 	SceneNode->Viewport->Actor->FOVBias = CullDistanceFOVBias;
+#ifdef __IOS__
+	// (After FOVBias: the zoom's own LOD use stays as it was.) A larger bias culls nearer.
+	if( GIOSDrawDistanceScale > 0.f && GIOSDrawDistanceScale < 1.f )
+		CullDistanceFOVBias /= GIOSDrawDistanceScale;
+#endif
 
 	// Corona initialization.
 
