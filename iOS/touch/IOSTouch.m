@@ -299,7 +299,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_TRAYRUN]   = { "ALWAYS\nRUN", KIND_ALWAYSRUN, IOSTOUCH_REQ_RUN,      20.0, 0, SHOW_ALL },
   [BTN_TRAYSENS]  = { "SENS",        KIND_GYROSENS, 0,                      20.0, 0, SHOW_ALL },
   [BTN_TRAYGYRO]  = { "GYRO",        KIND_GYRO,     0,                      20.0, 0, SHOW_ALL },
-  [BTN_TRAYHUD]   = { "BUTTONS",     KIND_OPACITY,  0,                      20.0, 0, SHOW_ALL }, // (UT2004: the buttons' panel: opacity, DODGE, USE)
+  [BTN_TRAYHUD]   = { "HUD",         KIND_OPACITY,  0,                      20.0, 0, SHOW_ALL }, // (UT2004: its panel: DODGE, USE, the HUD's and the buttons' opacity)
   [BTN_TRAYFPS]   = { "FPS",         KIND_FPS,      0,                      20.0, 0, SHOW_ALL },
   [BTN_TRAYCAM]   = { "",            KIND_CAMSWITCH, 0,                     20.0, 0, SHOW_ALL },
   [BTN_TRAYCHEAT] = { "CHEAT",       KIND_CHEATSWITCH, 0,                   20.0, 0, SHOW_ALL },
@@ -1188,8 +1188,9 @@ static const int _aiHudLooks[6] = { IOSTOUCH_HUD_SPLIT, IOSTOUCH_HUD_STRIP, IOST
 static int IOSTouch_HudRowShown(int row)
 {
   IOSTouch_HudPrefs();
-  // (UT2004) the panel is BUTTONS': the LOOK row is DODGE's, SIZE's USE's; FACE and HUD aren't used
-  return row == IOSTOUCH_HUDROW_LOOK || row == IOSTOUCH_HUDROW_SIZE || row == IOSTOUCH_HUDROW_BUTTONS;
+  // (UT2004) the LOOK row is DODGE's, SIZE's USE's; HUD's slider is the game HUD's opacity (HUD.HudOpacity,
+  // SDLTouchIOS.cpp); FACE isn't used
+  return row == IOSTOUCH_HUDROW_LOOK || row == IOSTOUCH_HUDROW_SIZE || row == IOSTOUCH_HUDROW_HUD || row == IOSTOUCH_HUDROW_BUTTONS;
   if (row == IOSTOUCH_HUDROW_SIZE) return _iHudStyle != IOSTOUCH_HUD_CLASSIC && _iHudStyle != IOSTOUCH_HUD_NONE;
   if (row == IOSTOUCH_HUDROW_FACE) return _iHudStyle == IOSTOUCH_HUD_SPLIT || _iHudStyle == IOSTOUCH_HUD_STRIP;
   // (the HUD's opacity: not for CLASSIC, the owner's call, nor NONE: nothing to fade)
@@ -1249,7 +1250,7 @@ static void IOSTouch_HudRowReset(int row)
   IOSTouch_HudPrefs();
   static const char *const astr[IOSTOUCH_HUDROWS] = {
     "DODGE back to the default: off", "USE back to the default: auto", "FACE back to the default: on",
-    "HUD opacity back to the default: 100%", "Button opacity back to the default: 100%" };
+    "HUD opacity back to the default: 100%", "BUTTONS opacity back to the default: 100%" };
   if (row == IOSTOUCH_HUDROW_LOOK) _bShowDodge = 0;      // (UT2004: DODGE)
   else if (row == IOSTOUCH_HUDROW_SIZE) _iUseMode = 0;   // (UT2004: USE)
   else if (row == IOSTOUCH_HUDROW_FACE) _bHudFace = 1;
@@ -4518,7 +4519,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
     opacityBack.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.4].CGColor;
     opacityBack.hidden = YES;
     // (UT2004: the LOOK and SIZE rows are DODGE's and USE's; the BUTTONS row is the opacity's)
-    static NSString *const astrRows[IOSTOUCH_HUDROWS] = { @"DODGE", @"USE", @"FACE", @"HUD", @"OPACITY" };
+    static NSString *const astrRows[IOSTOUCH_HUDROWS] = { @"DODGE", @"USE", @"FACE", @"HUD", @"BUTTONS" };
     static NSString *const astrLooks[6] = { @"SPLIT", @"STRIP", @"CLASSIC\nSPLIT", @"CLASSIC\nSTRIP", @"CLASSIC", @"NONE" };
     for (int row = 0; row < IOSTOUCH_HUDROWS; row++) {
       UIButton *name = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -4998,10 +4999,9 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   IOSTouch_HudPrefs();
   const int iHud = _iHudStyle;
   if (iHudLabels != iHud) {
-    static NSString *const astrHud[IOSTOUCH_HUD_COUNT] = { @"HUD\nSPLIT", @"HUD\nSTRIP", @"HUD\nCLASSIC", @"HUD\nNONE",
-                                                          @"CLASSIC\nSPLIT", @"CLASSIC\nSTRIP" };
+    // (UT2004: just HUD: the DOOM port's looks aren't used here)
     iHudLabels = iHud;
-    aButtonViews[BTN_TRAYHUD].text = astrHud[_iHudStyle];
+    aButtonViews[BTN_TRAYHUD].text = @"HUD";
   }
   // The tray's buttons placed again as LEVEL comes and goes (the core moved
   // them), with the backing

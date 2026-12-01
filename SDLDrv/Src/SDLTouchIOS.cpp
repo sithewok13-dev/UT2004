@@ -801,6 +801,23 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 
 	ApplyPerf( Actor );
 
+	// The HUD's opacity: the slider in the tray HUD's panel (the overlay keeps it) sets the game
+	// HUD's own HudOpacity (0..255, what Settings > HUD sets), on each change and on each new HUD.
+	if( Actor && Actor->myHUD )
+	{
+		static AHUD* OpacityHUD = NULL;
+		static FLOAT OpacitySet = -1.f;
+		IOSTouchHudLayout HudLook;
+		IOSTouch_GetHudLayout( &HudLook );
+		const FLOAT Want = Clamp( HudLook.fAlpha, 0.f, 1.f ) * 255.f;
+		if( Actor->myHUD != OpacityHUD || Want != OpacitySet )
+		{
+			OpacityHUD = Actor->myHUD;
+			OpacitySet = Want;
+			Actor->myHUD->HudOpacity = Want;
+		}
+	}
+
 	// Tilt aiming is the overlay's GYRO (off by default), not the pad's.
 	if( !PadGyroOff )
 	{
