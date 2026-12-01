@@ -167,7 +167,8 @@ jobs:
         run: |
           git clone https://github.com/microsoft/vcpkg
           git -C vcpkg checkout -q $VCPKG_COMMIT
-          vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          # GitHub's release downloads fail now and then (HTTP 618), a retry gets through.
+          for i in 1 2 3 4; do vcpkg/bootstrap-vcpkg.sh -disableMetrics && break; [ $i = 4 ] && exit 1; sleep $((i * 20)); done
           mkdir -p vcpkg-cache
 
       - name: emsdk
