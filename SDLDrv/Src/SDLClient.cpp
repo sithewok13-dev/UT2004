@@ -6,6 +6,9 @@
 =============================================================================*/
 
 #include "SDLDrv.h"
+#if __IOS__
+#include "IOSAngle.h"
+#endif
 #include "xForceFeedback.h"
 
 /*-----------------------------------------------------------------------------
@@ -364,7 +367,11 @@ void USDLClient::Destroy()
 	Engine->GRenDev->Exit(NULL);
 
 	if( GLContext )
+#if __IOS__
+		IOSAngle_DestroyContext();
+#else
 		SDL_GL_DestroyContext( GLContext );
+#endif
 	if( Window )
 		SDL_DestroyWindow( Window );
 	GLContext = NULL;

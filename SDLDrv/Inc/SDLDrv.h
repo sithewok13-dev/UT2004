@@ -155,6 +155,13 @@ class USDLViewport : public UViewport
 	UBOOL				TextWanted;
 	// A touch tap in a menu still to be delivered, see UpdateTap.
 	BYTE				TapState;
+	// iOS: when the finger went down, how far it has moved up or down, and the scrolling not yet sent.
+	DOUBLE				TapDownTime;
+	FLOAT				TapMoved, TapMovedX, TapScroll;
+	UBOOL				TapScrollAcross;
+	// iOS: a long press in a menu right-clicks (0 off, 1 the finger is down and still, 2 done); how far it moved.
+	BYTE				TapLong;
+	FLOAT				TapLongMoved;
 	INT					TextToSpeechObject;  // file descriptor for named pipe.
 
 	// Constructor.
@@ -211,6 +218,11 @@ class USDLViewport : public UViewport
 	void VJWrite( INT i, UBOOL Held, FLOAT X, FLOAT Y );
 	void VJRelease();
 	void SwitchVirtualJoystick( UBOOL On );
+#if __IOS__
+	// SDLTouchIOS.cpp: the iOS touch overlay, once a frame.
+	UBOOL OverDropSource();
+	void IOSTouchFrame( UBOOL InMenu );
+#endif
 	INT VehicleSeats( INT& Seat );
 
 	virtual UBOOL TryRenderDevice( const TCHAR* ClassName, INT NewX, INT NewY, UBOOL Fullscreen );

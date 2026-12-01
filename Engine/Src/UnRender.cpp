@@ -8,6 +8,13 @@
 
 #include "EnginePrivate.h"
 #include "UnRenderPrivate.h"
+#if __IOS__
+extern "C" void IOSGameMenuInset(float* Left,float* Right);
+extern "C" void IOSRenderTauntIcons(UViewport* Viewport,FRenderInterface* RI);
+// The menus' render viewport while they draw (UCanvas::execDrawActorClipped places its 3D views in
+// it): left and width in pixels, width 0 when there is none.
+INT GIOSMenuX0 = 0, GIOSMenuWidth = 0;
+#endif
 extern int QueueScreenShot; // sjs label hack
 //
 //	FSceneNode::FSceneNode
@@ -1689,6 +1696,37 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 
 	// Render the HUD and first person weapon.
 
+#if __IOS__
+	// The taunt wheel's icons: the player's character in each taunt, into a render target.
+	if( Viewport->Actor && Viewport->Actor->Pawn )
+		IOSRenderTauntIcons( Viewport, RI );
+#endif
+
+#if __IOS__
+	// Dead, or watching another player: the HUD's bottom bar ("Now viewing", "You were killed",
+	// the score; HudCDeathmatch.DrawSpectatingHud) runs edge to edge, its ends under the screen's
+	// rounded corners. The HUD then draws between the menus' margins, as the menus do (the canvas
+	// keeps its size, the viewport narrows). Not while playing: the Redeemer's scope fills the screen.
+	UBOOL IOSHudInset = 0;
+	{
+		APlayerController* PC = Viewport->Actor;
+		if( !GIsEditor && PC && (!PC->Pawn || PC->ViewTarget != PC->Pawn) && !(ScaleHUDX > 0.f && ScaleHUDX < 1.f)
+			&& !(Viewport->GUIController && Viewport->GUIController->bActive) )
+		{
+			FLOAT Left, Right;
+			IOSGameMenuInset( &Left, &Right );
+			INT X0 = appFloor( Left * Viewport->SizeX ), Width = Viewport->SizeX - X0 - appFloor( Right * Viewport->SizeX );
+			if( Width > Viewport->SizeX / 2 && Width < Viewport->SizeX )
+			{
+				if( Viewport->Canvas->pCanvasUtil )
+					Viewport->Canvas->pCanvasUtil->Flush();
+				RI->SetViewport( X0, 0, Width, Viewport->SizeY );
+				IOSHudInset = 1;
+			}
+		}
+	}
+#endif
+
 	if( !GIsEditor && (Viewport->Actor && Viewport->Actor->ShowFlags & SHOW_Actors) )
 	{
 		GUglyHackFlags |= 1;
@@ -1706,6 +1744,14 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 
 	if( (ScaleHUDX > 0.f) && (ScaleHUDX < 1.f) )
 		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+#if __IOS__
+	if( IOSHudInset )
+	{
+		if( Viewport->Canvas->pCanvasUtil )
+			Viewport->Canvas->pCanvasUtil->Flush();
+		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+	}
+#endif
 
 	// Team mate names, after the HUD so they stay out of the world's post processing.
 	if( Viewport->Canvas->bRenderLevel && Viewport->Actor )
@@ -1719,8 +1765,37 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 
 	clock(GStats.DWORDStats(GEngineStats.STATS_Game_InteractionPostRender));
 
+#if __IOS__
+	// The menus draw between margins clear of the screen's rounded corners: their canvas keeps its
+	// size and the render viewport narrows, as for ScaleHUDX. SDLViewport maps taps the same way.
+	UBOOL MenuInset = 0;
+	if( Viewport->GUIController && Viewport->GUIController->bActive )
+	{
+		FLOAT Left, Right;
+		IOSGameMenuInset( &Left, &Right );
+		INT X0 = appFloor( Left * Viewport->SizeX ), Width = Viewport->SizeX - X0 - appFloor( Right * Viewport->SizeX );
+		if( Width > Viewport->SizeX / 2 && Width < Viewport->SizeX )
+		{
+			if( Viewport->Canvas->pCanvasUtil )
+				Viewport->Canvas->pCanvasUtil->Flush();
+			RI->SetViewport( X0, 0, Width, Viewport->SizeY );
+			MenuInset = 1;
+			GIOSMenuX0 = X0;
+			GIOSMenuWidth = Width;
+		}
+	}
+#endif
 	if ( Viewport->InteractionMaster )
 		Viewport->InteractionMaster->MasterProcessPostRender(Viewport->Canvas);
+#if __IOS__
+	if( MenuInset )
+	{
+		if( Viewport->Canvas->pCanvasUtil )
+			Viewport->Canvas->pCanvasUtil->Flush();
+		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+	}
+	GIOSMenuX0 = GIOSMenuWidth = 0;
+#endif
 
 	unclock(GStats.DWORDStats(GEngineStats.STATS_Game_InteractionPostRender));
 

@@ -13,6 +13,66 @@ Revision history:
 #include "SDLLaunchContent.h"
 #endif
 #include "SDLLaunchPrivate.h"
+#if __IOS__
+extern "C" int IOSTouch_MaxFps(void);
+#include "IOSAngle.h"
+// The 5 s timing lines' sums (OpenGLRenderDevice.cpp): the whole tick and the frame cap's sleep.
+extern "C" double GIOSTickSec, GIOSIdleSec;
+
+// Where the engine's own time goes, from its built-in timers (GStats, cleared at the start of each
+// frame): every 5 s, the average per frame in ms of each stage of the drawing and of the game.
+static void IOSEngineStats()
+{
+	struct FPart { const TCHAR* Name; INT* Stats[2]; };
+	FEngineStats& E = GEngineStats;
+	static const FPart Parts[] =
+	{
+		{ TEXT("visibility"),	{ &E.STATS_Visibility_SetupCycles, &E.STATS_Visibility_TraverseCycles } },
+		{ TEXT("world"),		{ &E.STATS_BSP_RenderCycles, NULL } },
+		{ TEXT("terrain"),		{ &E.STATS_Terrain_RenderCycles, NULL } },
+		{ TEXT("grass"),		{ &E.STATS_DecoLayer_RenderCycles, NULL } },
+		{ TEXT("static meshes"),{ &E.STATS_StaticMesh_RenderCycles, NULL } },
+		{ TEXT("characters"),	{ &E.STATS_Mesh_SkinCycles, &E.STATS_Mesh_DrawCycles } },
+		{ TEXT("particles"),	{ &E.STATS_Particle_RenderCycles, NULL } },
+		{ TEXT("shadows"),		{ &E.STATS_Projector_RenderCycles, &E.STATS_Projector_AttachCycles } },
+		{ TEXT("scripts"),		{ &E.STATS_Game_ScriptCycles, NULL } },
+		{ TEXT("actors"),		{ &E.STATS_Game_ActorTickCycles, NULL } },
+		{ TEXT("physics"),		{ &E.STATS_Game_PhysicsCycles, NULL } },
+		{ TEXT("AI"),			{ &E.STATS_Game_FindPathCycles, &E.STATS_Game_SeePlayerCycles } },
+		{ TEXT("particle tick"),{ &E.STATS_Game_ParticleTickCycles, NULL } },
+	};
+	static DOUBLE Sums[ARRAY_COUNT(Parts)], RenderSum = 0.0, PeriodStart = 0.0;
+	static INT Frames = 0;
+	if( GStats.DWORDStats.Num() == 0 )
+		return;
+	// (A timer left running past the frame's clear reads as a wrapped, huge count: left out.)
+	for( INT i=0; i<ARRAY_COUNT(Parts); i++ )
+		for( INT j=0; j<2; j++ )
+			if( Parts[i].Stats[j] )
+			{
+				const DOUBLE Ms = GStats.DWORDStats( *Parts[i].Stats[j] ) * GSecondsPerCycle * 1000.0;
+				if( Ms < 1000.0 )
+					Sums[i] += Ms;
+			}
+	RenderSum += GStats.DWORDStats( E.STATS_Frame_RenderCycles ) * GSecondsPerCycle * 1000.0;
+	Frames++;
+	const DOUBLE Now = appSeconds();
+	if( PeriodStart == 0.0 )
+		PeriodStart = Now;
+	if( Now - PeriodStart < 5.0 )
+		return;
+	FString Line = FString::Printf( TEXT("iOS: engine per frame: render %.1f ms ="), RenderSum / Frames );
+	for( INT i=0; i<ARRAY_COUNT(Parts); i++ )
+	{
+		Line += FString::Printf( TEXT("%s %s %.2f"), i == 8 ? TEXT("; game:") : (i ? TEXT(",") : TEXT("")), Parts[i].Name, Sums[i] / Frames );
+		Sums[i] = 0.0;
+	}
+	debugf( TEXT("%s"), *Line );
+	RenderSum = 0.0;
+	Frames = 0;
+	PeriodStart = Now;
+}
+#endif
 
 #if __STATIC_LINK
 #include "SDLDrv.h"
@@ -85,7 +145,7 @@ FFileManagerUnix FileManager;
 #include <SDL3/SDL.h>
 #pragma pack(pop)
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || __IOS__
 static void ExitSplash(void) {}
 #elif __EMSCRIPTEN__
 // The page shows the loading progress, and a 2D context would keep SDLDrv from getting WebGL on the same canvas.
@@ -130,7 +190,7 @@ static void ExitSplash(void)
 }
 #endif
 
-#if defined(__ANDROID__) || __EMSCRIPTEN__
+#if defined(__ANDROID__) || __IOS__ || __EMSCRIPTEN__
 static void InitServerTray(void) {}
 static void PumpServerTray(void) {}
 static void ExitServerTray(void) {}
@@ -328,7 +388,7 @@ extern "C" int ut_next_frame();
 extern "C" void ut_exit(const char* ServerCmd);
 #endif
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || __IOS__
 #pragma pack(push,8)
 #include <SDL3/SDL_main.h>
 #pragma pack(pop)
@@ -416,6 +476,12 @@ inline void	CMainLoop::RunLoop(void)
 	if( Finished() ) 
 		return;
 
+#if __IOS__
+	WaitWhileInBackground();
+	if( Finished() )
+		return;
+#endif
+
 	// Clear stats (will also update old stats).
 	GStats.Clear();
 
@@ -449,7 +515,14 @@ inline void	CMainLoop::RunLoop(void)
 	//Update.
 	if( GDeltaTime < 0.f )
 		GDeltaTime = 1 / 20.f;
+#if __IOS__
+	const DOUBLE TickStart = appSeconds();
+#endif
 	Engine->Tick( GDeltaTime );
+#if __IOS__
+	GIOSTickSec += appSeconds() - TickStart;
+	IOSEngineStats();
+#endif
 	// sjs --- engine::tick may load a new map and cause the timing to be reset (this is a good thing)
 	if( appSeconds() < NewTime )
            SecondStartTime = NewTime = GCurrentTime = appSeconds();
@@ -481,15 +554,42 @@ inline void	CMainLoop::RunLoop(void)
 	{		
 		FLOAT MaxTickRate = Engine->GetMaxTickRate();
 		// Nobody sees a minimized or covered window, so it does not need more frames than the game needs ticks.
+#if __IOS__
+		SDL_Window* Window = IOSAngle_Window();
+#else
 		SDL_Window* Window = SDL_GL_GetCurrentWindow();
+#endif
 		if( Window && (SDL_GetWindowFlags( Window ) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) )
 			MaxTickRate = MaxTickRate > 0.f ? Min( MaxTickRate, 30.f ) : 30.f;
+#if __IOS__
+		// The touch tray's FPS (60 or 120): a ProMotion screen would otherwise take 120 frames a second.
+		FLOAT TrayFps = (FLOAT)IOSTouch_MaxFps();
+		if( TrayFps > 0.f )
+			MaxTickRate = MaxTickRate > 0.f ? Min( MaxTickRate, TrayFps ) : TrayFps;
+#endif
 		if( MaxTickRate>0.0 )
 		{
+#if __IOS__
+			// Frames start exactly a period apart: a late wake shortens the next wait instead of
+			// adding up, which held "60" to about 58 (a frame shown twice every half second).
+			// Far behind (a load, a pause, a slow frame): from now on.
+			static DOUBLE NextFrame = 0.0;
+			const DOUBLE Period = 1.0 / MaxTickRate, Now = appSeconds();
+			if( NextFrame == 0.0 || Now > NextFrame + Period || NextFrame - Now > Period )
+				NextFrame = Now;
+			if( Now < NextFrame )
+			{
+				// A sleep would hold the touches back, see UnIOS.cpp.
+				appSleep( (FLOAT)(NextFrame - Now) );
+				GIOSIdleSec += NextFrame - Now;
+			}
+			NextFrame += Period;
+#else
 			// Sleep alone wakes up to a millisecond late.
 			DOUBLE Delta = 1.0 / MaxTickRate - (appSeconds() - OldTime);
 			if( Delta > 0.0 )
 				SDL_DelayPrecise( (Uint64)(Delta * 1000000000.0) );
+#endif
 		}
 	}
 #endif
@@ -764,6 +864,17 @@ int main(int argc, char **argv)
 	SDL_snprintf( SystemDir, sizeof(SystemDir), "%s/UT2004/System", Root );
 	if( chdir(SystemDir) != 0 )
 		return AndroidFail( "Couldn't open %s.", SystemDir ), 1;
+#elif __IOS__
+	SDL_SetHint( SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight" );
+	// Mouse clicks would arrive as fingers too and bring the on-screen controls back.
+	SDL_SetHint( SDL_HINT_MOUSE_TOUCH_EVENTS, "0" );
+	// The setup and splash screens draw with SDL's Metal renderer: SDL has no OpenGL here, the game draws
+	// with ANGLE on Metal (iOS/touch/IOSAngle.h) on the same window afterwards.
+	SDL_SetHint( SDL_HINT_RENDER_DRIVER, "metal" );
+	// A swipe from the bottom edge first only shows the home indicator, so the game isn't left by accident.
+	SDL_SetHint( SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2" );
+	if( !IOSSetup() )
+		return 1;
 #elif __EMSCRIPTEN__
 	// The system package and Emscripten/index.html lay the files out like a build folder.
 	chdir( "/System" );
@@ -786,6 +897,11 @@ int main(int argc, char **argv)
     		appStrcat(CmdLine, appFromAnsi(argv[i]));
     	}
     }
+#endif
+#if __IOS__
+	// The home screen starts apps without arguments. Android's activity passes the same ones.
+	if( !CmdLine[0] )
+		appStrcpy( CmdLine, TEXT("-nohomedir -VIRTUALJOYSTICK") );
 #endif
 	return RunEngine( CmdLine );
 }

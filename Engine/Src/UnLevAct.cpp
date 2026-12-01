@@ -17,6 +17,11 @@ Revision history:
 //
 // Create a new actor. Returns the new actor, or NULL if failure.
 //
+#ifdef __IOS__
+// (iOS) Pawns that failed to fit in a row (offline): see SpawnActor.
+static INT GIOSPawnSpawnFails = 0;
+#endif
+
 AActor* ULevel::SpawnActor
 (
 	UClass*			Class,
@@ -77,10 +82,31 @@ AActor* ULevel::SpawnActor
 		Template = Class->GetDefaultActor();
 	check(Template!=NULL);
 
+#ifdef __IOS__
+	// (iOS) A pawn that keeps failing to fit goes in anyway after a few tries.
+	// The ladder's tutorial (TUT-DM) blocks its one PlayerStart, so the player
+	// was never put in and the picture stayed still. Offline only.
+	const UBOOL bIOSPawn = !GIsEditor && Class->IsChildOf(APawn::StaticClass()) && !Class->IsChildOf(AVehicle::StaticClass())
+		&& GetLevelInfo()->NetMode == NM_Standalone;
+	if( bIOSPawn && !bNoCollisionFail && GIOSPawnSpawnFails >= 3 )
+	{
+		debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f) without the fit check, after %i failed tries"),
+			Class->GetName(), Location.X, Location.Y, Location.Z, GIOSPawnSpawnFails );
+		bNoCollisionFail = 1;
+	}
+#endif
+
 	// Make sure actor will fit at desired location, and adjust location if necessary.
 	if( (Template->bCollideWorld || (Template->bCollideWhenPlacing && (GetLevelInfo()->NetMode != NM_Client))) && !bNoCollisionFail )
 		if( !FindSpot( Template->GetCylinderExtent(), Location ) )
+		{
+#ifdef __IOS__
+			if( bIOSPawn )
+				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): in the world's geometry (%i)"),
+					Class->GetName(), Location.X, Location.Y, Location.Z, ++GIOSPawnSpawnFails );
+#endif
 			return NULL;
+		}
 
 	// Add at end of list.
 	INT iActor = Actors.Add();
@@ -146,6 +172,11 @@ AActor* ULevel::SpawnActor
 
 		if( CheckEncroachment( Actor, Actor->Location, Actor->Rotation, 1 ) )
 		{
+#ifdef __IOS__
+			if( bIOSPawn )
+				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): another actor is in the way (%i)"),
+					Class->GetName(), Location.X, Location.Y, Location.Z, ++GIOSPawnSpawnFails );
+#endif
 			DestroyActor( Actor );
 			return NULL;
 		}
@@ -167,6 +198,11 @@ AActor* ULevel::SpawnActor
 	if( !GIsEditor && !Actor->Base && Actor->bCollideWorld && Actor->bShouldBaseAtStartup 
 		 && ((Actor->Physics == PHYS_None) || (Actor->Physics == PHYS_Rotating)) )
 		Actor->FindBase();
+
+#ifdef __IOS__
+	if( bIOSPawn )
+		GIOSPawnSpawnFails = 0;
+#endif
 
 	// Success: Return the actor.
 	if( InTick )

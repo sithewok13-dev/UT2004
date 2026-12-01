@@ -6,6 +6,10 @@
 ============================================================================*/
 
 #include "UnIpDrv.h"
+#ifdef __IOS__
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 
 /*-----------------------------------------------------------------------------
 	FServerQueryLink
@@ -57,6 +61,10 @@ class FServerQueryLink : public FUdpLink
 		FArchiveUdpWriter ArSend( this, OutstandingPings(i).QueryAddr );
 		ArSend << Command;
 		ArSend.Flush();
+#ifdef __IOS__
+		if( OutstandingPings(i).QueryAddr.Addr == INADDR_BROADCAST )
+			AskEachLocalHost( OutstandingPings(i).QueryAddr.Port, Command );
+#endif
 
 		// HACK: also ping the server when we request rules.
 		if( Command == 3 )
@@ -66,6 +74,52 @@ class FServerQueryLink : public FUdpLink
 			ArSend.Flush();
 		}
 	}
+#ifdef __IOS__
+	// The LAN tab's search is one broadcast, which iOS drops without Apple's
+	// multicast entitlement (a sideloaded app hasn't it). So the query also goes
+	// to each address of the phone's WiFi subnets, which only needs the Local
+	// Network permission. Answers come back as from a broadcast (OnReceivedData).
+	void AskEachLocalHost( DWORD Port, BYTE Command )
+	{
+		struct ifaddrs* List = NULL;
+		if( getifaddrs( &List ) != 0 )
+			return;
+		INT Sent = 0;
+		for( struct ifaddrs* If = List; If; If = If->ifa_next )
+		{
+			if( !If->ifa_addr || !If->ifa_netmask || If->ifa_addr->sa_family != AF_INET )
+				continue;
+			if( (If->ifa_flags & (IFF_UP|IFF_LOOPBACK|IFF_POINTOPOINT)) != IFF_UP )
+				continue;
+			DWORD Own  = ntohl( ((struct sockaddr_in*)If->ifa_addr)->sin_addr.s_addr );
+			DWORD Mask = ntohl( ((struct sockaddr_in*)If->ifa_netmask)->sin_addr.s_addr );
+			if( Mask < 0xFFFFFC00 )
+				Mask = 0xFFFFFC00; // a big subnet: the 1024 addresses round the phone's
+			DWORD Net = Own & Mask;
+			for( DWORD Host = 1; Host < (~Mask); Host++ )
+			{
+				FIpAddr To;
+				To.Addr = Net | Host;
+				To.Port = Port;
+				if( To.Addr == Own )
+					continue;
+				FArchiveUdpWriter Ar( this, To );
+				BYTE C = Command;
+				Ar << C;
+				Ar.Flush();
+				if( Command == 3 )
+				{
+					C = 0;
+					Ar << C;
+					Ar.Flush();
+				}
+				Sent++;
+			}
+		}
+		freeifaddrs( List );
+		debugf( TEXT("(iOS) LAN search: asked %i addresses on this WiFi, port %i"), Sent, (INT)Port );
+	}
+#endif
 public:
 	FServerQueryLink( AServerQueryClient* InActor, INT InPort )
 	:	FUdpLink()
