@@ -324,6 +324,28 @@ extern "C" int IOSCapture_ReadFrame(int Width,int Height,unsigned char* RGBA)
 	return glGetError() == GL_NO_ERROR;
 }
 
+// How bright the frame drawn so far is, 0..1: the luminance of nine 16 x 16 patches spread over it
+// (the middle of each third), averaged. The selfie's AUTO flash (SDLCameraIOS.cpp).
+extern "C" float IOSCapture_FrameBrightness(int Width,int Height)
+{
+	if( Width < 64 || Height < 64 )
+		return 1.f;
+	glBindFramebuffer(GL_FRAMEBUFFER,GIOSReadFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	BYTE Patch[16 * 16 * 4];
+	DOUBLE Sum = 0.0;
+	INT Count = 0;
+	for( INT gy=1; gy<=3; gy++ )
+		for( INT gx=1; gx<=3; gx++ )
+		{
+			glReadPixels(Width * gx / 4 - 8,Height * gy / 4 - 8,16,16,GL_RGBA,GL_UNSIGNED_BYTE,Patch);
+			for( INT i=0; i<16 * 16; i++ )
+				Sum += 0.2126 * Patch[i * 4] + 0.7152 * Patch[i * 4 + 1] + 0.0722 * Patch[i * 4 + 2];
+			Count += 16 * 16;
+		}
+	return glGetError() == GL_NO_ERROR && Count ? (float)(Sum / Count / 255.0) : 1.f;
+}
+
 // A render target's pixels as RGBA, its top row first (render targets are drawn flipped, the D3D
 // way), for the touch overlay's taunt icons (SDLTouchIOS.cpp). 0 if it has no framebuffer.
 extern "C" int IOSReadRenderTarget(FRenderInterface* InRI,FRenderTarget* Target,BYTE* RGBA)

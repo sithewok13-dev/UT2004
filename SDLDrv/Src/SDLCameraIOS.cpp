@@ -49,7 +49,9 @@ enum { STAGE_NONE, STAGE_SELFIE, STAGE_FREEZE, STAGE_CINEMA };
 	Options (IOSPhotos keeps them).
 -----------------------------------------------------------------------------*/
 
-static int optKinds = IOSCAPTURE_CLEAN, optShots = 3, optFreeze = 1;
+static int optKinds = IOSCAPTURE_CLEAN, optShots = 3, optFreeze = 1, optFlash = 0;
+extern "C" int IOSCamera_GetFlash(void) { return optFlash; }
+extern "C" void IOSCamera_SetFlash(int f) { optFlash = (f == 1 || f == 2) ? f : 0; }
 extern "C" int IOSCamera_GetKinds(void) { return optKinds; }
 extern "C" void IOSCamera_SetKinds(int k) { k &= IOSCAPTURE_ALL; optKinds = k ? k : IOSCAPTURE_CLEAN; }
 extern "C" int IOSCamera_GetSelfieShots(void) { return optShots; }
@@ -294,7 +296,14 @@ extern "C" void IOSCamera_FreezeZoom(float factor)
 #define SELFIE_MAX_PEOPLE		8
 #define SELFIE_GATHER_RANGE		1000.f	// bots further than this (about 20 m), or out of sight, stay out of it
 #define SELFIE_ARM				125.f	// the camera from the player's head
-#define SELFIE_FLASH_GLOW		56		// the flash: everyone's AmbientGlow at least this
+#define SELFIE_FLASH_GLOW		56		// everyone's AmbientGlow at least this (a little light on the faces, flash or not)
+// The selfie's flash (the options: AUTO, ON, OFF): a white light at the lens, lighting the group
+// and what is near them and falling off with distance, as a phone's flash does. On AUTO it fires
+// when the picture is dark: the first frame of the selfie is metered (the middle of nine patches'
+// brightness, 0..1) before the first photo.
+#define SELFIE_FLASH_DARK		0.22f
+#define SELFIE_FLASH_BRIGHT		230.f	// LightBrightness
+#define SELFIE_FLASH_RADIUS		24.f	// LightRadius (about 625 units)
 #define SELFIE_CROUCH_CHANCE	0.35f	// each of the front row
 #define SELFIE_TURN_CHANCE		0.45f	// three quarters on
 #define SELFIE_WEAPON_CHANCE	0.3f	// the player shows the weapon off
@@ -318,6 +327,50 @@ struct FPosed
 static TArray<FPosed> Posed;			// [0]: the player
 static AActor* HiddenWeapon = NULL;		// the player's weapon in hand, put away for the photo
 static UBOOL HiddenWeaponWas = 0;
+static AActor* FlashLight = NULL;			// the flash's light, at the lens while a selfie has it
+static UBOOL FlashOn = 0, MeterWanted = 0, Metered = 0;
+static FLOAT MeterValue = 1.f;
+extern "C" float IOSCapture_FrameBrightness( int Width, int Height );	// (OpenGLRenderDevice.cpp)
+
+// The flash's light where the lens is now (made the first time).
+static void PlaceFlash()
+{
+	ULevel* L = Level();
+	if( !L )
+		return;
+	if( !FlashLight || FlashLight->bDeleteMe )
+	{
+		static UClass* LightClass = NULL;
+		if( !LightClass )
+		{
+			LightClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
+			if( LightClass )
+				LightClass->AddToRoot();
+		}
+		FlashLight = LightClass ? L->SpawnActor( LightClass, NAME_None, CamLoc, FRotator(0,0,0), NULL, 1 ) : NULL;
+		if( !FlashLight )
+			return;
+		FlashLight->SetDrawType( DT_None );
+		FlashLight->bHidden = 0;	// (nothing to see: DT_None; a hidden actor's light isn't gathered)
+		FlashLight->LightType = LT_Steady;
+		FlashLight->LightBrightness = SELFIE_FLASH_BRIGHT;
+		FlashLight->LightRadius = SELFIE_FLASH_RADIUS;
+		FlashLight->LightHue = 0;
+		FlashLight->LightSaturation = 255;	// (white)
+		FlashLight->bDynamicLight = 1;
+	}
+	L->FarMoveActor( FlashLight, CamLoc, 0, 1 );
+	FlashLight->bLightChanged = 1;
+}
+
+static void EndFlash()
+{
+	if( FlashLight && !FlashLight->bDeleteMe && Level() )
+		Level()->DestroyActor( FlashLight );
+	FlashLight = NULL;
+	FlashOn = MeterWanted = Metered = 0;
+}
+
 static FLOAT SelfieYaw = 0;				// the lens looks this way (radians), at the player
 static FLOAT SelfieFov = 0;				// its lens (0: the player's own)
 
@@ -721,6 +774,7 @@ static void EndStage()
 	CamOn = 0;
 	HidePlayer = 0;
 	CamZoom = 1.f;
+	EndFlash();
 	PutBack();
 	Hold( 0 );
 }
@@ -827,6 +881,15 @@ static UBOOL StartHeld( INT Which )
 		Shots = optShots;
 		if( Shots > 1 )
 			IOSPhotos_SetBatch(1);
+		// The flash: ON at once; AUTO once the first frame is metered (TickShots); OFF none.
+		EndFlash();
+		if( optFlash == 1 )
+		{
+			FlashOn = 1;
+			PlaceFlash();
+		}
+		else if( optFlash == 0 )
+			MeterWanted = 1;
 	}
 	if( Which == STAGE_CINEMA )
 	{
@@ -860,6 +923,18 @@ extern "C" void IOSCamera_Freeze(void)
 // A selfie's or the cinematic burst's photos, one at a time as they are taken.
 static void TickShots( DOUBLE Now )
 {
+	// AUTO's flash: wait for the first frame's metering (IOSCameraPresent), then fire if it's dark.
+	if( Stage == STAGE_SELFIE && MeterWanted )
+	{
+		if( !Metered )
+			return;
+		MeterWanted = 0;
+		FlashOn = MeterValue < SELFIE_FLASH_DARK;
+		debugf( TEXT("iOS: selfie metered %.2f: flash %s"), MeterValue, FlashOn ? TEXT("on") : TEXT("off") );
+		if( FlashOn )
+			PlaceFlash();
+		return;	// (the light is in the next frame drawn)
+	}
 	if( TShown > 0 )
 	{
 		if( Now - TShown > CAM_SHOW_TIME )
@@ -890,6 +965,8 @@ static void TickShots( DOUBLE Now )
 		{
 			PlaceSelfie( Taken );
 			PoseSelfie();
+			if( FlashOn )
+				PlaceFlash();
 		}
 		else
 			CinemaPlace( Taken );
@@ -1039,6 +1116,12 @@ extern "C" void IOSCameraPresent( int Width, int Height )
 {
 	LastW = Width;
 	LastH = Height;
+	// AUTO's flash: the selfie's first frame, as the lens sees it, how bright (TickShots decides).
+	if( Stage == STAGE_SELFIE && MeterWanted && !Metered && CamOn )
+	{
+		MeterValue = IOSCapture_FrameBrightness( Width, Height );
+		Metered = 1;
+	}
 	IOSCapture_FrameBegin( Width, Height );
 	if( FrameClean )
 		IOSCapture_AfterScene();

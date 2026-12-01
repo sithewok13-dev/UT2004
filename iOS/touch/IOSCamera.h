@@ -50,6 +50,9 @@ int IOSCamera_GetSelfieShots(void);
 void IOSCamera_SetSelfieShots(int n);
 int IOSCamera_GetFreezeOn(void);
 void IOSCamera_SetFreezeOn(int on);
+/* (UT2004) the selfie's flash: 0 AUTO (when the picture is dark), 1 ON, 2 OFF */
+int IOSCamera_GetFlash(void);
+void IOSCamera_SetFlash(int f);
 
 /* Action Freeze's moves (IOSPhotos' view): degrees round the focus (+yaw to
    the left, +pitch from higher up); the focus moved across the view

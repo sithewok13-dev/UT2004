@@ -31,6 +31,7 @@
 #define IOSPHOTOS_KINDS_KEY @"iosTouchCameraKinds"
 #define IOSPHOTOS_SELFIES_KEY @"iosTouchSelfieShots"
 #define IOSPHOTOS_FREEZE_KEY @"iosTouchFreeze"
+#define IOSPHOTOS_FLASH_KEY @"iosTouchSelfieFlash" // (UT2004: 0 AUTO, 1 ON, 2 OFF)
 #define IOSPHOTOS_FPS_KEY @"iosTouchShowFps"
 #define IOSPHOTOS_SHUTTER_SOUND 1108
 #define IOSPHOTOS_LIGHT_SOUND 1104
@@ -60,6 +61,7 @@ static void iosPhotos_LoadSettings(void)
 	if ([d objectForKey:IOSPHOTOS_KINDS_KEY]) IOSCamera_SetKinds((int)[d integerForKey:IOSPHOTOS_KINDS_KEY]);
 	if ([d objectForKey:IOSPHOTOS_SELFIES_KEY]) IOSCamera_SetSelfieShots((int)[d integerForKey:IOSPHOTOS_SELFIES_KEY]);
 	if ([d objectForKey:IOSPHOTOS_FREEZE_KEY]) IOSCamera_SetFreezeOn([d boolForKey:IOSPHOTOS_FREEZE_KEY] ? 1 : 0);
+	if ([d objectForKey:IOSPHOTOS_FLASH_KEY]) IOSCamera_SetFlash((int)[d integerForKey:IOSPHOTOS_FLASH_KEY]);
 }
 
 static void iosPhotos_SaveSettings(void)
@@ -68,6 +70,7 @@ static void iosPhotos_SaveSettings(void)
 	[d setInteger:IOSCamera_GetKinds() forKey:IOSPHOTOS_KINDS_KEY];
 	[d setInteger:IOSCamera_GetSelfieShots() forKey:IOSPHOTOS_SELFIES_KEY];
 	[d setBool:(IOSCamera_GetFreezeOn() ? YES : NO) forKey:IOSPHOTOS_FREEZE_KEY];
+	[d setInteger:IOSCamera_GetFlash() forKey:IOSPHOTOS_FLASH_KEY];
 }
 
 extern "C" void IOSPhotos_Init(void)
@@ -435,8 +438,10 @@ extern "C" void IOSPhotos_SaveCapture(unsigned char *pClean, int cleanW, int cle
 
 // ------------------------------------------------------------ options
 
-static NSString *const kRowNames[] = { @"CLEAN", @"HUD", @"HUD +\nBUTTONS", @"1", @"3", @"5", @"FREEZE" };
-enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_FREEZE, OPT_NUM };
+// (UT2004: and the selfie's flash, AUTO / ON / OFF, a fourth row)
+static NSString *const kRowNames[] = { @"CLEAN", @"HUD", @"HUD +\nBUTTONS", @"1", @"3", @"5", @"FREEZE", @"AUTO", @"ON", @"OFF" };
+enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_FREEZE, OPT_FLASHAUTO, OPT_FLASHON, OPT_FLASHOFF, OPT_NUM };
+#define OPT_ROWS 4
 
 @interface IOSCamOptions : IOSCamView
 @end
@@ -455,8 +460,8 @@ enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_
 	panel.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
 	panel.layer.cornerRadius = 14;
 	[self addSubview:panel];
-	NSString *aHead[3] = { @"PHOTO", @"SELFIES", @"ACTION FREEZE" };
-	for (int i = 0; i < 3; i++)
+	NSString *aHead[OPT_ROWS] = { @"PHOTO", @"SELFIES", @"ACTION FREEZE", @"SELFIE FLASH" };
+	for (int i = 0; i < OPT_ROWS; i++)
 	{
 		UILabel *l = [[UILabel alloc] init];
 		l.text = aHead[i];
@@ -494,17 +499,18 @@ enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_
 	[super layoutSubviews];
 	const CGFloat bw = 74, bh = 40, gap = 8, pad = 14, head = 18;
 	const CGFloat w = pad * 2 + bw * 3 + gap * 2;
-	const CGFloat h = pad + (head + bh + gap) * 3 + pad;
+	const CGFloat h = pad + (head + bh + gap) * OPT_ROWS + pad;
 	panel.bounds = CGRectMake(0, 0, w, h);
 	panel.center = CGPointMake(self.bounds.size.width / 2, self.bounds.size.height / 2);
-	for (int row = 0; row < 3; row++)
+	for (int row = 0; row < OPT_ROWS; row++)
 	{
 		const CGFloat y = pad + row * (head + bh + gap);
 		[panel viewWithTag:100 + row].frame = CGRectMake(pad, y, w - 2 * pad, head);
 	}
 	for (int i = 0; i < OPT_NUM; i++)
 	{
-		const int row = i < 3 ? 0 : i < 6 ? 1 : 2, col = i < 6 ? i % 3 : 0;
+		const int row = i < 3 ? 0 : i < 6 ? 1 : i == OPT_FREEZE ? 2 : 3;
+		const int col = i < 6 ? i % 3 : i == OPT_FREEZE ? 0 : i - OPT_FLASHAUTO;
 		const CGFloat y = pad + row * (head + bh + gap) + head;
 		aBtn[i].frame = CGRectMake(pad + col * (bw + gap), y, i == OPT_FREEZE ? bw * 3 + gap * 2 : bw, bh);
 	}
@@ -521,6 +527,9 @@ enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_
 	case OPT_SHOTS1: return IOSCamera_GetSelfieShots() == 1;
 	case OPT_SHOTS3: return IOSCamera_GetSelfieShots() == 3;
 	case OPT_SHOTS5: return IOSCamera_GetSelfieShots() == 5;
+	case OPT_FLASHAUTO: return IOSCamera_GetFlash() == 0;
+	case OPT_FLASHON: return IOSCamera_GetFlash() == 1;
+	case OPT_FLASHOFF: return IOSCamera_GetFlash() == 2;
 	default: return IOSCamera_GetFreezeOn() != 0;
 	}
 }
@@ -548,6 +557,7 @@ enum { OPT_CLEAN, OPT_HUD, OPT_HUDBTNS, OPT_SHOTS1, OPT_SHOTS3, OPT_SHOTS5, OPT_
 		if (k) IOSCamera_SetKinds(k); // (at least one kind stays ticked)
 	}
 	else if (i <= OPT_SHOTS5) IOSCamera_SetSelfieShots(i == OPT_SHOTS1 ? 1 : i == OPT_SHOTS3 ? 3 : 5);
+	else if (i >= OPT_FLASHAUTO) IOSCamera_SetFlash(i - OPT_FLASHAUTO);
 	else IOSCamera_SetFreezeOn(!IOSCamera_GetFreezeOn());
 	iosPhotos_SaveSettings();
 	[[UISelectionFeedbackGenerator new] selectionChanged];
