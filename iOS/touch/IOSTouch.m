@@ -5789,7 +5789,8 @@ static void IOSTouch_SetSymbol(UILabel *l, NSString *name, CGFloat size, NSStrin
 {
   UILabel *b = aButtonViews[BTN_CHEAT];
   const CGFloat r = _aButtons[BTN_CHEAT].radius;
-  b.text = @"CHEAT"; // (until the picture comes; none: the word stays)
+  b.text = @"CHEAT"; // (shown only if the picture hasn't come in 5 s: the circle is blank till then)
+  b.textColor = [UIColor clearColor];
   b.font = IOSTouch_TrayFont(9);
   cheatFace = [CALayer layer];
   cheatFace.contentsGravity = kCAGravityResizeAspect;
@@ -5841,7 +5842,15 @@ static void IOSTouch_SetSymbol(UILabel *l, NSString *name, CGFloat size, NSStrin
     cheatFace.opacity = (iLook || _bCheatRound) ? 1.0f : 0.75f; // (the round one's off is greyed and faded already)
     cheatFace.hidden = (cheatImages[iLook] == nil);
     [CATransaction commit];
-    aButtonViews[BTN_CHEAT].textColor = cheatImages[iLook] ? [UIColor clearColor] : [UIColor colorWithWhite:1.0 alpha:0.85];
+  }
+  {
+    // (UT2004) the word, not the picture, only once the picture has had 5 s to come (the game draws
+    // it a moment into the first match): it showed for that moment, then changed
+    static CFTimeInterval tFirstShown = 0;
+    if (!aButtonViews[BTN_CHEAT].hidden && tFirstShown == 0) tFirstShown = CACurrentMediaTime();
+    const int bWord = cheatImages[iLook] == nil && tFirstShown > 0 && CACurrentMediaTime() - tFirstShown > 5.0;
+    UIColor *want = bWord ? [UIColor colorWithWhite:1.0 alpha:0.85] : [UIColor clearColor];
+    if (![aButtonViews[BTN_CHEAT].textColor isEqual:want]) aButtonViews[BTN_CHEAT].textColor = want;
   }
   if (ctCheatTicksFelt != _ctCheatTicks) {
     ctCheatTicksFelt = _ctCheatTicks;
