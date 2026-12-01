@@ -45,10 +45,15 @@ static void IOSEngineStats()
 	static INT Frames = 0;
 	if( GStats.DWORDStats.Num() == 0 )
 		return;
+	// (A timer left running past the frame's clear reads as a wrapped, huge count: left out.)
 	for( INT i=0; i<ARRAY_COUNT(Parts); i++ )
 		for( INT j=0; j<2; j++ )
 			if( Parts[i].Stats[j] )
-				Sums[i] += GStats.DWORDStats( *Parts[i].Stats[j] ) * GSecondsPerCycle * 1000.0;
+			{
+				const DOUBLE Ms = GStats.DWORDStats( *Parts[i].Stats[j] ) * GSecondsPerCycle * 1000.0;
+				if( Ms < 1000.0 )
+					Sums[i] += Ms;
+			}
 	RenderSum += GStats.DWORDStats( E.STATS_Frame_RenderCycles ) * GSecondsPerCycle * 1000.0;
 	Frames++;
 	const DOUBLE Now = appSeconds();

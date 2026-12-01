@@ -10,8 +10,6 @@
 #include <mutex>
 #include <string>
 
-#include <objc/message.h>
-#include <objc/runtime.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
@@ -185,10 +183,8 @@ int IOSAngle_CreateContext(SDL_Window *pWindow)
 	// (Before any context: ANGLE takes the cache functions only then.)
 	StartCache(GDisplay);
 
-	// Two drawables, not Metal's default three: a frame waits behind at most one other, which
-	// shortens the time from a touch to the screen by about a frame.
-	typedef void (*SetCountFn)(id, SEL, unsigned long);
-	((SetCountFn)objc_msgSend)((id)Layer, sel_registerName("setMaximumDrawableCount:"), 2);
+	// (Metal's default of three drawables stays: with two, a frame waited for a free one and
+	// the game was held to 30 frames a second.)
 
 	// As OpenGLDrv asks SDL for elsewhere: 8888 colour, no depth or stencil (the scene's own
 	// framebuffer has those, the window only receives the final copy), no multisampling.
