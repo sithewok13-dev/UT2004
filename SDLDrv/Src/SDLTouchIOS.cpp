@@ -375,10 +375,26 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 		TauntBestScore = -1;
 	}
 
-	static UClass* IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
-	static UMesh* Model = Cast<UMesh>( UObject::StaticLoadObject( UMesh::StaticClass(), NULL, TEXT("HumanFemaleA.NightFemaleA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
-	static UMaterial* ModelBody = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleABodyA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
-	static UMaterial* ModelFace = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleAHeadB"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+	// Kept for good (in the root set): held here across levels, and a map change's garbage
+	// collection freed them otherwise, when nothing in the new level used them -- the next
+	// icons drew a freed mesh and the game crashed (the same map started again from the menu).
+	static UClass* IconClass = NULL;
+	static UMesh* Model = NULL;
+	static UMaterial* ModelBody = NULL;
+	static UMaterial* ModelFace = NULL;
+	static UBOOL Loaded = 0;
+	if( !Loaded )
+	{
+		Loaded = 1;
+		IconClass = UObject::StaticLoadClass( AActor::StaticClass(), NULL, TEXT("XInterface.SpinnyWeap"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL );
+		Model = Cast<UMesh>( UObject::StaticLoadObject( UMesh::StaticClass(), NULL, TEXT("HumanFemaleA.NightFemaleA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+		ModelBody = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleABodyA"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+		ModelFace = Cast<UMaterial>( UObject::StaticLoadObject( UMaterial::StaticClass(), NULL, TEXT("PlayerSkins.NightFemaleAHeadB"), NULL, LOAD_NoWarn | LOAD_Quiet, NULL ) );
+		UObject* Keep[] = { IconClass, Model, ModelBody, ModelFace };
+		for( INT i=0; i<ARRAY_COUNT(Keep); i++ )
+			if( Keep[i] )
+				Keep[i]->AddToRoot();
+	}
 	ULevel* Level = Pawn->GetLevel();
 	AActor* Icon = IconClass && Level ? Level->SpawnActor( IconClass, NAME_None, Pawn->Location, FRotator(0,0,0), NULL, 1 ) : NULL;
 	USkeletalMeshInstance* Instance = NULL;
