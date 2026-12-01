@@ -1702,6 +1702,31 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 		IOSRenderTauntIcons( Viewport, RI );
 #endif
 
+#if __IOS__
+	// Dead, or watching another player: the HUD's bottom bar ("Now viewing", "You were killed",
+	// the score; HudCDeathmatch.DrawSpectatingHud) runs edge to edge, its ends under the screen's
+	// rounded corners. The HUD then draws between the menus' margins, as the menus do (the canvas
+	// keeps its size, the viewport narrows). Not while playing: the Redeemer's scope fills the screen.
+	UBOOL IOSHudInset = 0;
+	{
+		APlayerController* PC = Viewport->Actor;
+		if( !GIsEditor && PC && (!PC->Pawn || PC->ViewTarget != PC->Pawn) && !(ScaleHUDX > 0.f && ScaleHUDX < 1.f)
+			&& !(Viewport->GUIController && Viewport->GUIController->bActive) )
+		{
+			FLOAT Left, Right;
+			IOSGameMenuInset( &Left, &Right );
+			INT X0 = appFloor( Left * Viewport->SizeX ), Width = Viewport->SizeX - X0 - appFloor( Right * Viewport->SizeX );
+			if( Width > Viewport->SizeX / 2 && Width < Viewport->SizeX )
+			{
+				if( Viewport->Canvas->pCanvasUtil )
+					Viewport->Canvas->pCanvasUtil->Flush();
+				RI->SetViewport( X0, 0, Width, Viewport->SizeY );
+				IOSHudInset = 1;
+			}
+		}
+	}
+#endif
+
 	if( !GIsEditor && (Viewport->Actor && Viewport->Actor->ShowFlags & SHOW_Actors) )
 	{
 		GUglyHackFlags |= 1;
@@ -1719,6 +1744,14 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 
 	if( (ScaleHUDX > 0.f) && (ScaleHUDX < 1.f) )
 		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+#if __IOS__
+	if( IOSHudInset )
+	{
+		if( Viewport->Canvas->pCanvasUtil )
+			Viewport->Canvas->pCanvasUtil->Flush();
+		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+	}
+#endif
 
 	// Team mate names, after the HUD so they stay out of the world's post processing.
 	if( Viewport->Canvas->bRenderLevel && Viewport->Actor )

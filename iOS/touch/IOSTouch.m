@@ -1011,6 +1011,10 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
         bFound = 1;
       }
     }
+    // (UT2004) SAVE and LOAD aren't used: the readout goes up into the top row, in line with the
+    // buttons, half way between CHEAT and MENU
+    _fFpsX = round((_aButtons[BTN_CHEAT].x + _aButtons[BTN_MENU].x) * 0.5);
+    _fFpsY = _aButtons[BTN_MENU].y;
   }
 
   // The messages, centred under the top row
