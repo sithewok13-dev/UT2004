@@ -299,7 +299,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_TRAYRUN]   = { "ALWAYS\nRUN", KIND_ALWAYSRUN, IOSTOUCH_REQ_RUN,      20.0, 0, SHOW_ALL },
   [BTN_TRAYSENS]  = { "SENS",        KIND_GYROSENS, 0,                      20.0, 0, SHOW_ALL },
   [BTN_TRAYGYRO]  = { "GYRO",        KIND_GYRO,     0,                      20.0, 0, SHOW_ALL },
-  [BTN_TRAYHUD]   = { "HUD",         KIND_OPACITY,  0,                      20.0, 0, SHOW_ALL },
+  [BTN_TRAYHUD]   = { "BUTTONS",     KIND_OPACITY,  0,                      20.0, 0, SHOW_ALL }, // (UT2004: the buttons' panel: opacity, DODGE, USE)
   [BTN_TRAYFPS]   = { "FPS",         KIND_FPS,      0,                      20.0, 0, SHOW_ALL },
   [BTN_TRAYCAM]   = { "",            KIND_CAMSWITCH, 0,                     20.0, 0, SHOW_ALL },
   [BTN_TRAYCHEAT] = { "CHEAT",       KIND_CHEATSWITCH, 0,                   20.0, 0, SHOW_ALL },
@@ -924,8 +924,14 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   if (prScore->bValid) topLeftY = fmax(topLeftY, prScore->y1 + 4 + _aButtons[BTN_NEXTWPN].radius);
   _aButtons[BTN_NEXTWPN].x = left + 24;
   _aButtons[BTN_PREVWPN].x = left + 84;
-  _aButtons[BTN_MAP].x = left + 144;
-  _aButtons[BTN_NEXTWPN].y = _aButtons[BTN_PREVWPN].y = _aButtons[BTN_MAP].y = topLeftY;
+  _aButtons[BTN_NEXTWPN].y = _aButtons[BTN_PREVWPN].y = topLeftY;
+  // (UT2004) USE above JUMP, where the thumb is (it shows when there is something to use)
+  {
+    const IOSTouchButton *j = &_aButtons[BTN_JUMP];
+    IOSTouchButton *u = &_aButtons[BTN_MAP];
+    u->x = j->x;
+    u->y = j->y - j->radius - u->radius - IOSTOUCH_CLUSTER_GAP;
+  }
   _fMsgTop = topLeftY + _aButtons[BTN_NEXTWPN].radius + 6.0;
   _fMsgLeft = _aButtons[BTN_NEXTWPN].x - _aButtons[BTN_NEXTWPN].radius;
   // Top right: SAVE, LOAD, MENU in the corner -- spaced well apart, so a
@@ -944,7 +950,7 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   _aButtons[BTN_TAUNT].x = _aButtons[BTN_CAMERA].x - (_aButtons[BTN_CHEAT].x - _aButtons[BTN_CAMERA].x);
   _aButtons[BTN_TAUNT].y = top + 26;
   // (UT2004) VOICE half way between USE and TAUNT
-  _aButtons[BTN_VOICE].x = round((_aButtons[BTN_MAP].x + _aButtons[BTN_TAUNT].x) * 0.5);
+  _aButtons[BTN_VOICE].x = round((left + 144 + _aButtons[BTN_TAUNT].x) * 0.5); // (where USE was)
   _aButtons[BTN_VOICE].y = top + 26;
 
   // MENU's tray: a row just under the corner, the keyboard right below MENU
@@ -1158,6 +1164,9 @@ int IOSTouch_MaxFps(void)
 #define IOSTOUCH_OPACITY_STEP 0.05f
 static float _fOpacity = 1.0f;
 static int _bOpacityOpen = 0;
+// (UT2004) DODGE: off until BUTTONS' panel shows it; TAUNT and VOICE: always shown.
+// USE: 0 AUTO (above JUMP when it would do something: ENTER, EXIT, USE), 1 always, 2 never
+static int _bShowDodge = 0, _bShowTaunt = 1, _iUseMode = 0;
 static float _fOpacityRing = 0.0f;
 
 // The HUD's panel (HUD tapped open under the tray; the owner's design): a
@@ -1179,6 +1188,8 @@ static const int _aiHudLooks[6] = { IOSTOUCH_HUD_SPLIT, IOSTOUCH_HUD_STRIP, IOST
 static int IOSTouch_HudRowShown(int row)
 {
   IOSTouch_HudPrefs();
+  // (UT2004) the panel is BUTTONS': the LOOK row is DODGE's, SIZE's USE's; FACE and HUD aren't used
+  return row == IOSTOUCH_HUDROW_LOOK || row == IOSTOUCH_HUDROW_SIZE || row == IOSTOUCH_HUDROW_BUTTONS;
   if (row == IOSTOUCH_HUDROW_SIZE) return _iHudStyle != IOSTOUCH_HUD_CLASSIC && _iHudStyle != IOSTOUCH_HUD_NONE;
   if (row == IOSTOUCH_HUDROW_FACE) return _iHudStyle == IOSTOUCH_HUD_SPLIT || _iHudStyle == IOSTOUCH_HUD_STRIP;
   // (the HUD's opacity: not for CLASSIC, the owner's call, nor NONE: nothing to fade)
@@ -1219,6 +1230,10 @@ static void IOSTouch_Message(const char *str);
 static void IOSTouch_HudPick(int row, int choice)
 {
   IOSTouch_HudPrefs();
+  // (UT2004) DODGE: 0 on, 1 off; USE: 0 auto, 1 on, 2 off (kept with the buttons' settings)
+  if (row == IOSTOUCH_HUDROW_LOOK && choice >= 0 && choice <= 1) { _bShowDodge = (choice == 0); return; }
+  if (row == IOSTOUCH_HUDROW_SIZE && choice >= 0 && choice <= 2) { _iUseMode = choice; return; }
+  if (row != IOSTOUCH_HUDROW_HUD && row != IOSTOUCH_HUDROW_BUTTONS) return;
   if (row == IOSTOUCH_HUDROW_LOOK && choice >= 0 && choice < 6) _iHudStyle = _aiHudLooks[choice];
   else if (row == IOSTOUCH_HUDROW_SIZE && IOSTouch_HudIsPills(_iHudStyle) && choice >= 0 && choice <= 2) _iHudSize = choice;
   else if (row == IOSTOUCH_HUDROW_SIZE && IOSTouch_HudRowShown(row) && choice >= 0 && choice <= 2) _iHudBarSize = choice;
@@ -1233,10 +1248,10 @@ static void IOSTouch_HudRowReset(int row)
 {
   IOSTouch_HudPrefs();
   static const char *const astr[IOSTOUCH_HUDROWS] = {
-    "LOOK back to the default: split", "SIZE back to the default", "FACE back to the default: on",
-    "HUD opacity back to the default: 100%", "BUTTONS opacity back to the default: 100%" };
-  if (row == IOSTOUCH_HUDROW_LOOK) _iHudStyle = IOSTOUCH_HUD_SPLIT;
-  else if (row == IOSTOUCH_HUDROW_SIZE) { if (IOSTouch_HudIsPills(_iHudStyle)) _iHudSize = 1; else _iHudBarSize = 1; }
+    "DODGE back to the default: off", "USE back to the default: auto", "FACE back to the default: on",
+    "HUD opacity back to the default: 100%", "Button opacity back to the default: 100%" };
+  if (row == IOSTOUCH_HUDROW_LOOK) _bShowDodge = 0;      // (UT2004: DODGE)
+  else if (row == IOSTOUCH_HUDROW_SIZE) _iUseMode = 0;   // (UT2004: USE)
   else if (row == IOSTOUCH_HUDROW_FACE) _bHudFace = 1;
   else if (row == IOSTOUCH_HUDROW_HUD) _fHudOpacity = 1.0f;
   else if (row == IOSTOUCH_HUDROW_BUTTONS) _fOpacity = 1.0f;
@@ -1256,6 +1271,8 @@ static void IOSTouch_HudResetAll(void)
   _bHudFace = 1;
   _fHudOpacity = 1.0f;
   _fOpacity = 1.0f;
+  _bShowDodge = 0; // (UT2004: BUTTONS' panel's rows)
+  _iUseMode = 0;
   IOSTouch_SaveHudPrefs();
   _ctHudResets++;
   IOSTouch_Message("HUD back to the defaults: split, medium, face on, both opacities 100%");
@@ -1289,7 +1306,6 @@ static int _ctMaxFpsChanges = 0;
 // CAMERA: whether it shows (the view keeps it in the app's settings), its
 // selfie hold's ring and the tray CAMERA's (held for the options)
 static int _bShowCamera = 1;
-static int _bShowDodge = 0, _bShowTaunt = 0; // (UT2004) DODGE and TAUNT: off until the tray shows them
 // (UT2004) the tray's PERF level, 0 (off) to 3, read by the game every frame (SDLTouchIOS.cpp,
 // OpenGLRenderDevice.cpp): 1 simple shadows and fewer particles; 2 also a shorter draw distance and
 // half the grass; 3, for older iPhones, also shorter still, no grass, the heavy effects off and the
@@ -1379,7 +1395,8 @@ static int IOSTouch_Unused(int button)
 {
   switch (button) {
     case BTN_QUICKSAVE: case BTN_QUICKLOAD:
-    case BTN_TRAYRUN: case BTN_TRAYHUD:
+    case BTN_TRAYRUN:
+    case BTN_TRAYDODGE: case BTN_TRAYTAUNT: // (UT2004: DODGE in BUTTONS' panel; TAUNT and VOICE always shown)
     case BTN_TRAYLEVEL: case BTN_TRAYNOCLIP: case BTN_TRAYGAMES:
       return 1;
     default:
@@ -1398,7 +1415,8 @@ static int IOSTouch_IsShown(int button)
   if (button == BTN_QUICKSAVE || button == BTN_QUICKLOAD) return !_hud.bNoSaves;
   if (button == BTN_CHEAT) return _bShowCheat;
   if (button == BTN_DODGE) return _bShowDodge && _hud.bValid;
-  if (button == BTN_TAUNT || button == BTN_VOICE) return _bShowTaunt; // (the tray's TAUNT shows both)
+  if (button == BTN_TAUNT || button == BTN_VOICE) return _hud.bValid; // (UT2004: always)
+  if (button == BTN_MAP) return _hud.bValid && (_iUseMode == 1 || (_iUseMode == 0 && _hud.iUseKind != 0)); // (UT2004: USE)
   if (button == BTN_TRAYLEVEL) return _bTrayOpen && IOSTouch_LevelPickShows();
   if (button == BTN_TRAYNOCLIP) return _bTrayOpen && IOSTouch_CheatTrayShows();
   if (button == BTN_TRAYGAMES) return _bTrayOpen && _hud.bGames;
@@ -4499,7 +4517,8 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
     opacityBack.layer.borderWidth = 1.5;
     opacityBack.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.4].CGColor;
     opacityBack.hidden = YES;
-    static NSString *const astrRows[IOSTOUCH_HUDROWS] = { @"LOOK", @"SIZE", @"FACE", @"HUD", @"BUTTONS" };
+    // (UT2004: the LOOK and SIZE rows are DODGE's and USE's; the BUTTONS row is the opacity's)
+    static NSString *const astrRows[IOSTOUCH_HUDROWS] = { @"DODGE", @"USE", @"FACE", @"HUD", @"OPACITY" };
     static NSString *const astrLooks[6] = { @"SPLIT", @"STRIP", @"CLASSIC\nSPLIT", @"CLASSIC\nSTRIP", @"CLASSIC", @"NONE" };
     for (int row = 0; row < IOSTOUCH_HUDROWS; row++) {
       UIButton *name = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -4516,7 +4535,8 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
       if (row <= IOSTOUCH_HUDROW_FACE) {
         for (int j = 0; j < 6; j++) {
           UIButton *chip = [UIButton buttonWithType:UIButtonTypeCustom];
-          NSString *t = row == IOSTOUCH_HUDROW_LOOK ? astrLooks[j] : row == IOSTOUCH_HUDROW_FACE ? (j ? @"OFF" : @"ON") : @"";
+          (void)astrLooks;
+          NSString *t = (row == IOSTOUCH_HUDROW_LOOK || row == IOSTOUCH_HUDROW_FACE) ? (j ? @"OFF" : @"ON") : @"";
           [chip setTitle:t forState:UIControlStateNormal];
           [chip setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
           chip.titleLabel.font = IOSTouch_TrayFont(row == IOSTOUCH_HUDROW_LOOK ? 10 : 11);
@@ -4834,23 +4854,25 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   IOSTouch_HudPrefs();
   const CGFloat w = opacityBack.bounds.size.width;
   const int bPills = IOSTouch_HudIsPills(_iHudStyle);
-  const int key = (int)w * 4096 + _iHudStyle * 256 + _iHudSize * 32 + _iHudBarSize * 8 + _bHudFace;
+  const int key = (int)w * 4096 + _iHudStyle * 256 + _iHudSize * 32 + _iHudBarSize * 8 + _bHudFace * 4 + _bShowDodge * 2 + (_iUseMode << 20);
   if (key == iHudPanelKey) return;
   iHudPanelKey = key;
   const CGFloat rowH = IOSTOUCH_OPACITY_ROW_H, x0 = IOSTOUCH_OPACITY_LABEL_W, avail = w - x0 - 10;
   int iLook = 0;
   for (int j = 0; j < 6; j++) if (_aiHudLooks[j] == _iHudStyle) iLook = j;
-  static NSString *const astrPills[3] = { @"SMALL", @"MEDIUM", @"LARGE" };
+  static NSString *const astrPills[3] = { @"AUTO", @"ON", @"OFF" }; // (UT2004: USE's)
+  (void)iLook; (void)bPills;
   CGFloat y = IOSTOUCH_OPACITY_PANEL_PAD;
   for (int row = 0; row < IOSTOUCH_HUDROWS; row++) {
     const int bShown = IOSTouch_HudRowShown(row);
     hudRowName[row].hidden = !bShown;
     hudRowName[row].frame = CGRectMake(14, y, x0 - 18, rowH);
     if (row <= IOSTOUCH_HUDROW_FACE) {
-      const int n = row == IOSTOUCH_HUDROW_LOOK ? 6 : row == IOSTOUCH_HUDROW_FACE ? 2 : 3;
-      const int sel = row == IOSTOUCH_HUDROW_LOOK ? iLook : row == IOSTOUCH_HUDROW_FACE ? (_bHudFace ? 0 : 1)
-                    : (bPills ? _iHudSize : _iHudBarSize);
-      const CGFloat cw = row == IOSTOUCH_HUDROW_LOOK ? avail / 6.0 : fmin(avail / 3.0, 120.0);
+      // (UT2004) DODGE: ON, OFF; USE: AUTO, ON, OFF
+      const int n = row == IOSTOUCH_HUDROW_SIZE ? 3 : 2;
+      const int sel = row == IOSTOUCH_HUDROW_LOOK ? (_bShowDodge ? 0 : 1) : row == IOSTOUCH_HUDROW_FACE ? (_bHudFace ? 0 : 1)
+                    : _iUseMode;
+      const CGFloat cw = fmin(avail / 3.0, 120.0);
       for (int j = 0; j < 6; j++) {
         UIButton *c = hudChip[row][j];
         c.hidden = !bShown || j >= n;
@@ -4951,6 +4973,15 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   [self refreshGyroLabels];
   [self refreshMaxFpsLabel];
   const int bGyro = IOSTouch_GyroAvailable();
+  {
+    // (UT2004) USE says what it would do
+    static int iUseLabel = -1;
+    const int k = _hud.iUseKind;
+    if (iUseLabel != k) {
+      iUseLabel = k;
+      aButtonViews[BTN_MAP].text = k == 1 ? @"ENTER" : k == 2 ? @"EXIT" : @"USE";
+    }
+  }
   {
     // (UT2004) PERF's level under its name
     static int iPerfLabel = -1;
@@ -5657,15 +5688,15 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
   }
   {
     // (UT2004) DODGE and TAUNT shown, kept for the next launch
-    static int bDodgeSaved = -1, bTauntSaved = -1, bPerfSaved = -1;
-    if (bDodgeSaved != _bShowDodge || bTauntSaved != _bShowTaunt || bPerfSaved != _bPerfMode) {
+    static int bDodgeSaved = -1, iUseSaved = -1, bPerfSaved = -1;
+    if (bDodgeSaved != _bShowDodge || iUseSaved != _iUseMode || bPerfSaved != _bPerfMode) {
       if (bDodgeSaved >= 0) {
         [[NSUserDefaults standardUserDefaults] setBool:(_bShowDodge ? YES : NO) forKey:@"iosTouchShowDodge"];
-        [[NSUserDefaults standardUserDefaults] setBool:(_bShowTaunt ? YES : NO) forKey:@"iosTouchShowTaunt"];
+        [[NSUserDefaults standardUserDefaults] setInteger:_iUseMode forKey:@"iosTouchUseMode"];
         [[NSUserDefaults standardUserDefaults] setInteger:_bPerfMode forKey:@"iosTouchPerfLevel"];
       }
       bDodgeSaved = _bShowDodge;
-      bTauntSaved = _bShowTaunt;
+      iUseSaved = _iUseMode;
       bPerfSaved = _bPerfMode;
     }
   }
@@ -5743,7 +5774,8 @@ static void IOSTouch_SetSymbol(UILabel *l, NSString *name, CGFloat size, NSStrin
   NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
   if ([d objectForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY]) _bShowCamera = [d boolForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY] ? 1 : 0;
   _bShowDodge = [d boolForKey:@"iosTouchShowDodge"] ? 1 : 0;
-  _bShowTaunt = [d boolForKey:@"iosTouchShowTaunt"] ? 1 : 0;
+  _bShowTaunt = 1; // (always shown now)
+  _iUseMode = (int)MAX(0, MIN(2, [d integerForKey:@"iosTouchUseMode"]));
   // (the level; before levels, PERF on was what level 2 is now)
   if ([d objectForKey:@"iosTouchPerfLevel"]) _bPerfMode = (int)MAX(0, MIN(3, [d integerForKey:@"iosTouchPerfLevel"]));
   else _bPerfMode = [d boolForKey:@"iosTouchPerf"] ? 2 : 0;

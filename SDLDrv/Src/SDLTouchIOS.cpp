@@ -748,6 +748,49 @@ static void ApplyPerf( APlayerController* PC )
 	}
 }
 
+// Whether a class is (or is below) the named one, by name: for script classes with no C++ side.
+static UBOOL IsA_Named( UObject* Obj, const FName& Name )
+{
+	for( UClass* C = Obj ? Obj->GetClass() : NULL; C; C = C->GetSuperClass() )
+		if( C->GetFName() == Name )
+			return 1;
+	return 0;
+}
+
+// What USE would do (IOSTouchHud.iUseKind): 2 leave the vehicle the player drives; 3 use, in
+// Assault (its objectives are used) or standing in a UseTrigger; 1 get into a vehicle near enough
+// (within its EntryRadius, looked for four times a second); 0 nothing.
+static INT UseKind( APlayerController* PC )
+{
+	APawn* P = PC->Pawn;
+	if( P->IsA( AVehicle::StaticClass() ) )
+		return 2;
+	static const FName AssaultGame( TEXT("ASGameInfo") ), UseTriggerClass( TEXT("UseTrigger") );
+	if( IsA_Named( PC->Level->Game, AssaultGame ) )
+		return 3;
+	for( INT i=0; i<P->Touching.Num(); i++ )
+		if( IsA_Named( P->Touching(i), UseTriggerClass ) )
+			return 3;
+	static DOUBLE Next = 0.0;
+	static UBOOL Near = 0;
+	if( appSeconds() >= Next || appSeconds() < Next - 1.0 )
+	{
+		Next = appSeconds() + 0.25;
+		Near = 0;
+		ULevel* L = P->GetLevel();
+		for( INT i=0; L && i<L->Actors.Num() && !Near; i++ )
+		{
+			AVehicle* V = Cast<AVehicle>( L->Actors(i) );
+			if( !V || V->bDeleteMe || V->Health <= 0 )
+				continue;
+			const FLOAT R = V->EntryRadius + P->CollisionRadius + 40.f;
+			if( (V->Location - P->Location).SizeSquared() <= R * R )
+				Near = 1;
+		}
+	}
+	return Near ? 1 : 0;
+}
+
 void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 {
 	guard(USDLViewport::IOSTouchFrame);
@@ -896,6 +939,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	Hud.uCheatSwitches = CheatSwitches( PC );
 	// CAMERA: any offline match being played (it holds the game with the Pause key's Pauser).
 	Hud.bCameraAllowed = Mode == IOSTOUCH_GAMEPLAY && PC && PC->Pawn && PC->Level && PC->Level->NetMode == NM_Standalone;
+	// USE: what it would do now (IOSTouch.m shows it above JUMP when AUTO and there is something).
+	Hud.iUseKind = Mode == IOSTOUCH_GAMEPLAY && PC && PC->Pawn && PC->Level ? UseKind( PC ) : 0;
 
 	IOSTouchWeapons Taunts, Voices;
 	ListTaunts( Mode == IOSTOUCH_GAMEPLAY ? Pawn : NULL, Mode == IOSTOUCH_GAMEPLAY, Taunts );
