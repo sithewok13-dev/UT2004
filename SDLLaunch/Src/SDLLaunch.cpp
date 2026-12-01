@@ -804,8 +804,9 @@ int main(int argc, char **argv)
 	SDL_SetHint( SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight" );
 	// Mouse clicks would arrive as fingers too and bring the on-screen controls back.
 	SDL_SetHint( SDL_HINT_MOUSE_TOUCH_EVENTS, "0" );
-	// The setup and splash screens draw with OpenGL ES, as SDLDrv puts its GL context on the same window afterwards.
-	SDL_SetHint( SDL_HINT_RENDER_DRIVER, "opengles2" );
+	// The setup and splash screens draw with SDL's Metal renderer: SDL has no OpenGL here, the game draws
+	// with ANGLE on Metal (iOS/touch/IOSAngle.h) on the same window afterwards.
+	SDL_SetHint( SDL_HINT_RENDER_DRIVER, "metal" );
 	// A swipe from the bottom edge first only shows the home indicator, so the game isn't left by accident.
 	SDL_SetHint( SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2" );
 	if( !IOSSetup() )

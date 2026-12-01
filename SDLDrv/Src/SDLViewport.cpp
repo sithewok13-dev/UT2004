@@ -1721,7 +1721,13 @@ UBOOL USDLViewport::ResizeViewport( DWORD NewBlitFlags, INT InNewX, INT InNewY, 
 	if( !Client->Window )
 	{
 		// Resizable from the start, since in a browser SDL follows the page's canvas size only for such a window.
-		Client->Window = SDL_CreateWindow( "", NewX, NewY, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | (GIsEditor ? 0 : SDL_WINDOW_RESIZABLE) );
+#if __IOS__
+		// A Metal window: ANGLE draws into a Metal view on it (iOS/touch/IOSAngle.h), SDL has no OpenGL here.
+		const SDL_WindowFlags GLFlag = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
+		const SDL_WindowFlags GLFlag = SDL_WINDOW_OPENGL;
+#endif
+		Client->Window = SDL_CreateWindow( "", NewX, NewY, GLFlag | SDL_WINDOW_HIDDEN | (GIsEditor ? 0 : SDL_WINDOW_RESIZABLE) );
 		if( !Client->Window )
 			appErrorf( TEXT("Couldn't create window: %s"), appFromAnsi(SDL_GetError()) );
 
