@@ -1290,7 +1290,11 @@ static int _ctMaxFpsChanges = 0;
 // selfie hold's ring and the tray CAMERA's (held for the options)
 static int _bShowCamera = 1;
 static int _bShowDodge = 0, _bShowTaunt = 0; // (UT2004) DODGE and TAUNT: off until the tray shows them
-static volatile int _bPerfMode = 0; // (UT2004) the tray's PERF: read by the renderer every frame (OpenGLRenderDevice.cpp)
+// (UT2004) the tray's PERF level, 0 (off) to 3, read by the game every frame (SDLTouchIOS.cpp,
+// OpenGLRenderDevice.cpp): 1 simple shadows and fewer particles; 2 also a shorter draw distance and
+// half the grass; 3, for older iPhones, also shorter still, no grass, the heavy effects off and the
+// world at a lower resolution
+static volatile int _bPerfMode = 0;
 int IOSTouch_PerfMode(void) { return _bPerfMode; }
 static float _fCameraRing = 0.0f, _fCamSwitchRing = 0.0f;
 // The message line, what it says and when it came
@@ -1677,8 +1681,16 @@ static void IOSTouch_UseTrayButton(int button)
     else IOSTouch_Message(*pb ? "TAUNT and VOICE: tap for one at random, hold or slide for the wheel" : "TAUNT and VOICE hidden");
   }
   else if (kind == KIND_PERFSWITCH) {
-    _bPerfMode = !_bPerfMode;
-    IOSTouch_Message(_bPerfMode ? "PERF on: shorter draw distance, less grass, simple shadows, fewer particles" : "PERF off: full graphics");
+    // off, 1, 2, 3, off; the tray stays open for the next tap
+    _bPerfMode = (_bPerfMode + 1) % 4;
+    static const char *const aPerfMessages[4] = {
+      "PERF off: full graphics",
+      "PERF 1: simple shadows, fewer particles",
+      "PERF 2: also a shorter draw distance, half the grass",
+      "PERF 3 (older iPhones): also no grass, lighter effects, lower resolution",
+    };
+    IOSTouch_Message(aPerfMessages[_bPerfMode]);
+    return;
   }
   else if (kind == KIND_CHEATSWITCH) {
     IOSTouch_UseCheatSwitch();
@@ -4920,6 +4932,14 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   [self refreshGyroLabels];
   [self refreshMaxFpsLabel];
   const int bGyro = IOSTouch_GyroAvailable();
+  {
+    // (UT2004) PERF's level under its name
+    static int iPerfLabel = -1;
+    if (iPerfLabel != _bPerfMode) {
+      iPerfLabel = _bPerfMode;
+      aButtonViews[BTN_TRAYPERF].text = _bPerfMode ? [NSString stringWithFormat:@"PERF\n%d", _bPerfMode] : @"PERF";
+    }
+  }
   if (fLookLabel != _fLookScale) {
     fLookLabel = _fLookScale;
     aButtonViews[BTN_TRAYLOOK].text = [NSString stringWithFormat:@"LOOK\n%gx", (double)_fLookScale];
@@ -5623,7 +5643,7 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       if (bDodgeSaved >= 0) {
         [[NSUserDefaults standardUserDefaults] setBool:(_bShowDodge ? YES : NO) forKey:@"iosTouchShowDodge"];
         [[NSUserDefaults standardUserDefaults] setBool:(_bShowTaunt ? YES : NO) forKey:@"iosTouchShowTaunt"];
-        [[NSUserDefaults standardUserDefaults] setBool:(_bPerfMode ? YES : NO) forKey:@"iosTouchPerf"];
+        [[NSUserDefaults standardUserDefaults] setInteger:_bPerfMode forKey:@"iosTouchPerfLevel"];
       }
       bDodgeSaved = _bShowDodge;
       bTauntSaved = _bShowTaunt;
@@ -5705,7 +5725,9 @@ static void IOSTouch_SetSymbol(UILabel *l, NSString *name, CGFloat size, NSStrin
   if ([d objectForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY]) _bShowCamera = [d boolForKey:IOSTOUCH_CAMERA_DEFAULTS_KEY] ? 1 : 0;
   _bShowDodge = [d boolForKey:@"iosTouchShowDodge"] ? 1 : 0;
   _bShowTaunt = [d boolForKey:@"iosTouchShowTaunt"] ? 1 : 0;
-  _bPerfMode = [d boolForKey:@"iosTouchPerf"] ? 1 : 0;
+  // (the level; before levels, PERF on was what level 2 is now)
+  if ([d objectForKey:@"iosTouchPerfLevel"]) _bPerfMode = (int)MAX(0, MIN(3, [d integerForKey:@"iosTouchPerfLevel"]));
+  else _bPerfMode = [d boolForKey:@"iosTouchPerf"] ? 2 : 0;
   bShowCameraSaved = _bShowCamera;
 }
 

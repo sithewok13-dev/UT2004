@@ -657,7 +657,7 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 #ifdef SDL_PLATFORM_IOS
 	GIOSLockStart = appSeconds();
 	IOS_PERF_RESTORE();
-	if( IOSTouch_PerfMode() )
+	if( const INT PerfLevel = IOSTouch_PerfMode() )
 	{
 		GIOSPerf.AmbientOcclusion		= AmbientOcclusion;
 		GIOSPerf.ContactShadows			= ContactShadows;
@@ -668,10 +668,12 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 		GIOSPerf.HeatHaze				= HeatHaze;
 		GIOSPerf.ResolutionScale		= ResolutionScale;
 		GIOSPerf.Lowered				= 1;
-		// The effects stay on since ANGLE: the GPU wasn't what held the frame rate down, and turning
-		// them off showed no gain under Apple's OpenGL ES. (The fields are still saved and put back,
-		// should an effect be found costly.) Antialiasing stays too: cheap on Apple's tile-based GPUs.
-		ResolutionScale = Min(ResolutionScale,75);
+		// Levels 1 and 2 keep the effects: on an iPhone 18 Pro Max (A20 Pro) under ANGLE they cost no
+		// frames. Level 3 is for older iPhones, with weaker GPUs: the costly effects off and the world
+		// at 60%. Antialiasing stays: cheap on Apple's tile-based GPUs.
+		ResolutionScale = Min(ResolutionScale,PerfLevel >= 3 ? 60 : 75);
+		if( PerfLevel >= 3 )
+			AmbientOcclusion = ContactShadows = ScreenSpaceReflections = DepthOfField = VolumetricFog = GlobalIllumination = HeatHaze = 0;
 	}
 #endif
 	// Window resizes and the menu's set ini reach the device without SetRes.
@@ -952,7 +954,7 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms (%u draw calls), present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
 				Game * PerFrame,GIOSDrawSec * PerFrame,Presents ? GIOSDrawCalls / Presents : 0,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
 				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,
-				GIOSPerf.Lowered ? TEXT("on") : TEXT("off"),ResolutionScale);
+				GIOSPerf.Lowered ? *FString::Printf(TEXT("%i"),IOSTouch_PerfMode()) : TEXT("off"),ResolutionScale);
 			PeriodStart = Now;
 			Presents = SwapFails = LateGpu = 0;
 			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;

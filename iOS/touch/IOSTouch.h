@@ -193,7 +193,7 @@ void IOSTouch_GetHudLayout(IOSTouchHudLayout *pLayout);
 /* The frame rate asked for in the tray (FPS held): 60 or 120. The screen is
    asked for it. */
 int IOSTouch_MaxFps(void);
-int IOSTouch_PerfMode(void); /* (UT2004) the tray's PERF: lighter graphics while on */
+int IOSTouch_PerfMode(void); /* (UT2004) the tray's PERF level: 0 off, 1 to 3 ever lighter graphics */
 /* Hide now (a level is loading, or the app is going to the background), and
    stop tilt aiming's motion updates; the next update shows it again */
 void IOSTouch_Hide(void);

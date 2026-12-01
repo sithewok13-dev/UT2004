@@ -40,7 +40,8 @@ static FORCEINLINE float BoxDistanceSqr( FDynamicActor* DynamicActor, FVector& O
 static FLOAT CullDistanceFOVBias;
 #ifdef __IOS__
 // The touch tray's PERF (SDLTouchIOS.cpp), set every frame: how far things the level gives a cull
-// distance are drawn (1: as the level says), and terrain decorations (grass, plants) thinned to half.
+// distance are drawn (1: as the level says), and terrain decorations (grass, plants): 1 thinned to
+// half, 2 left out.
 extern "C" { FLOAT GIOSDrawDistanceScale = 1.f; INT GIOSDecoThin = 0; }
 #endif
 static FORCEINLINE UBOOL CheckCullDistance( FVector& ViewOrigin, FDynamicActor* DynamicActor, UViewport* pVP ) // sjs

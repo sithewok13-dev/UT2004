@@ -3796,6 +3796,11 @@ void ATerrainInfo::RenderDecorations(FLevelSceneNode* SceneNode,FRenderInterface
 			// Don't render if it doesn't make sense.
 			if ( !DecoLayer.StaticMesh || !DecoLayer.DensityMap || !DecoLayer.ShowOnTerrain )
 				continue;
+#ifdef __IOS__
+			// (PERF 3: no decorations at all.)
+			if ( GIOSDecoThin >= 2 )
+				continue;
+#endif
 
 			// Early out if nothing to render.
 			INT Amount = DecoLayerData(LayerIndex).Sectors(SectorIndices[s]).DecoInfo.Num();

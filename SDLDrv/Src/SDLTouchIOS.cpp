@@ -683,9 +683,12 @@ static BYTE GPerfSavedDetail = 0;
 
 static void ApplyPerf( APlayerController* PC )
 {
-	const UBOOL On = IOSTouch_PerfMode() != 0;
-	GIOSDrawDistanceScale = On ? 0.65f : 1.f;
-	GIOSDecoThin = On;
+	// The level (IOSTouch.m): 1 blobs and Low detail; 2 also 65% of the draw distance and half the
+	// grass; 3 also half the draw distance and no grass (the renderer does the rest of 3).
+	const INT PerfLevel = IOSTouch_PerfMode();
+	const UBOOL On = PerfLevel > 0;
+	GIOSDrawDistanceScale = PerfLevel >= 3 ? 0.5f : PerfLevel == 2 ? 0.65f : 1.f;
+	GIOSDecoThin = PerfLevel >= 3 ? 2 : PerfLevel == 2 ? 1 : 0;
 
 	// Shadows: new characters' too, so looked for again each second.
 	static DOUBLE NextScan = 0.0;
