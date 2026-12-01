@@ -286,7 +286,7 @@ static IOSTouchButton _aButtons[] = {
   [BTN_DODGE]     = { "DODGE",       KIND_HOLD,     IOSTOUCH_DODGE,         26.0, 1, SHOW_PLAY },
   [BTN_NEXTWPN]   = { "NEXT\nWPN",   KIND_WHEEL,    IOSTOUCH_NEXTWEAPON,    22.0, 0, SHOW_PLAY },
   [BTN_PREVWPN]   = { "PREV\nWPN",   KIND_WHEEL,    IOSTOUCH_PREVWEAPON,    22.0, 0, SHOW_PLAY },
-  [BTN_MAP]       = { "USE",         KIND_TAP,      IOSTOUCH_REQ_MAP,       22.0, 0, SHOW_PLAY },
+  [BTN_MAP]       = { "USE",         KIND_TAP,      IOSTOUCH_REQ_MAP,       28.0, 0, SHOW_PLAY }, // (UT2004: ALT FIRE's size)
   [BTN_TAUNT]     = { "TAUNT",       KIND_WHEEL,    IOSTOUCH_TAUNT,         22.0, 0, SHOW_PLAY },
   [BTN_VOICE]     = { "VOICE",       KIND_WHEEL,    IOSTOUCH_VOICE,         22.0, 0, SHOW_PLAY },
   [BTN_CHEAT]     = { "",            KIND_CHEAT,    0,                      22.0, 0, SHOW_PLAY },
@@ -925,12 +925,16 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   _aButtons[BTN_NEXTWPN].x = left + 24;
   _aButtons[BTN_PREVWPN].x = left + 84;
   _aButtons[BTN_NEXTWPN].y = _aButtons[BTN_PREVWPN].y = topLeftY;
-  // (UT2004) USE above JUMP, where the thumb is (it shows when there is something to use)
+  // (UT2004) USE right of JUMP and a little above it, nearly in line with ALT FIRE (the owner's
+  // spot): on the thumb's arc, clear of its swipe to look up (it shows when there is something to use)
   {
-    const IOSTouchButton *j = &_aButtons[BTN_JUMP];
+    const IOSTouchButton *j = &_aButtons[BTN_JUMP], *a = &_aButtons[BTN_CROUCH];
     IOSTouchButton *u = &_aButtons[BTN_MAP];
-    u->x = j->x;
-    u->y = j->y - j->radius - u->radius - IOSTOUCH_CLUSTER_GAP;
+    u->x = fmin(a->x - 6.0, right - u->radius - 4.0);
+    u->y = j->y - 10.0;
+    const double clear = j->radius + u->radius + IOSTOUCH_CLUSTER_GAP;
+    const double dist = hypot(u->x - j->x, u->y - j->y);
+    if (dist < clear && dist > 0.0) u->x = j->x + clear; // (a narrow screen: kept clear of JUMP)
   }
   _fMsgTop = topLeftY + _aButtons[BTN_NEXTWPN].radius + 6.0;
   _fMsgLeft = _aButtons[BTN_NEXTWPN].x - _aButtons[BTN_NEXTWPN].radius;
