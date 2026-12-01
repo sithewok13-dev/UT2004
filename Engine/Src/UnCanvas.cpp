@@ -894,6 +894,26 @@ void UCanvas::execDrawActorClipped( FFrame& Stack, RESULT_DECL )
     if ( pCanvasUtil ) // sjs
         pCanvasUtil->Flush();
 
+#if __IOS__
+	// The menus draw narrowed between margins (UnRender.cpp): the 3D view goes where the menu shows
+	// its box. And it keeps the height of view it has on the 4:3 screen the menus were made for:
+	// the field of view is across, and on a phone's wide screen the same box is wider for its height,
+	// which cut characters off at the head and the feet (the Player settings' 3D view).
+	extern INT GIOSMenuX0, GIOSMenuWidth;
+	if( GIOSMenuWidth > 0 && Viewport->SizeX > 0 )
+	{
+		Left = GIOSMenuX0 + Left * GIOSMenuWidth / Viewport->SizeX;
+		Width = Width * GIOSMenuWidth / Viewport->SizeX;
+	}
+	if( Width > 0.f && Height > 0.f && Viewport->SizeX > 0 && Viewport->SizeY > 0 && DisplayFOV > 1.f && DisplayFOV < 170.f )
+	{
+		const FLOAT Aspect = Width / Height;
+		const FLOAT Aspect43 = (Width / Height) * (4.f / 3.f) * Viewport->SizeY / (FLOAT)(GIOSMenuWidth > 0 ? GIOSMenuWidth : Viewport->SizeX);
+		if( Aspect > Aspect43 * 1.01f )
+			DisplayFOV = Min<FLOAT>( 2.f * appAtan( appTan( DisplayFOV * PI / 360.f ) * Aspect / Aspect43 ) * 180.f / PI, 150.f );
+	}
+#endif
+
 	FAuxRenderTarget RT(Width, Height, TEXF_RGBA8);
 
 	Viewport->RI->SetViewport(Left,Top,Width,Height);
@@ -916,6 +936,12 @@ void UCanvas::execDrawActorClipped( FFrame& Stack, RESULT_DECL )
 
 	Viewport->Actor->RendMap = OldRendMap;
 
+#if __IOS__
+	// Back to the menus' viewport, not the whole screen.
+	if( GIOSMenuWidth > 0 )
+		Viewport->RI->SetViewport(GIOSMenuX0,0,GIOSMenuWidth,Viewport->SizeY);
+	else
+#endif
 	Viewport->RI->SetViewport(0,0,Viewport->SizeX, Viewport->SizeY);
 
 	unguardexec;

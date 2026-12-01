@@ -207,6 +207,17 @@ static UBOOL FreezeBegin()
 	FindFocus();
 	OrbYaw = YawOf( EyeRot );
 	OrbPitch = 0.12f;
+	// From behind the player's character, a little above and to one side, so they are in the
+	// picture with what they were looking at (from their own eye they weren't).
+	APawn* Me = Player();
+	if( Me && (Focus - Me->Location).Size() > 1.f )
+	{
+		FVector ToFocus = Focus - Me->Location;
+		ToFocus.Z = 0.f;
+		OrbDist = Clamp( ToFocus.Size() + 190.f, 260.f, 1100.f );
+		OrbYaw += 0.3f;
+		OrbPitch = 0.28f;
+	}
 	DistStart = OrbDist;
 	CamZoom = 1.f;
 	PlaceOrbit();
@@ -281,7 +292,7 @@ extern "C" void IOSCamera_FreezeZoom(float factor)
 -----------------------------------------------------------------------------*/
 
 #define SELFIE_MAX_PEOPLE		8
-#define SELFIE_GATHER_RANGE		6000.f	// bots further than this stay out of it
+#define SELFIE_GATHER_RANGE		1000.f	// bots further than this (about 20 m), or out of sight, stay out of it
 #define SELFIE_ARM				125.f	// the camera from the player's head
 #define SELFIE_FLASH_GLOW		56		// the flash: everyone's AmbientGlow at least this
 #define SELFIE_CROUCH_CHANCE	0.35f	// each of the front row
@@ -420,7 +431,7 @@ static void Gather()
 		APawn* P = C->Pawn;
 		if( !P || P == Me || P->bDeleteMe || P->bHidden || P->Health <= 0 || P->IsA( AVehicle::StaticClass() ) || !Skeleton( P ) )
 			continue;
-		if( (P->Location - Me->Location).Size() > SELFIE_GATHER_RANGE )
+		if( (P->Location - Me->Location).Size() > SELFIE_GATHER_RANGE || !Sees( Head( Me ), Head( P ) ) )
 			continue;
 		INT At = 0;
 		while( At < Bots.Num() && (Bots(At)->Location - Me->Location).SizeSquared() < (P->Location - Me->Location).SizeSquared() )
@@ -958,6 +969,7 @@ extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play )
 
 static UBOOL FrameClean = 0, SavedHideHUD = 0, SavedBehindView = 0, SavedHidden = 0;
 static AHUD* SavedHUD = NULL;
+static UBOOL SavedCrosshair = 0;
 static APawn* SavedPawn = NULL;
 static INT LastW = 0, LastH = 0;
 
@@ -984,6 +996,9 @@ extern "C" void IOSCameraView( UViewport* Viewport, AActor*& CameraActor, FVecto
 		SavedHUD = P->myHUD;
 		SavedHideHUD = SavedHUD->bHideHUD;
 		SavedHUD->bHideHUD = 1;
+		// (The HUD draws the crosshair even hidden: HUD.PostRender's DrawInstructionGfx.)
+		SavedCrosshair = SavedHUD->bCrosshairShow;
+		SavedHUD->bCrosshairShow = 0;
 	}
 	if( Stage != STAGE_NONE && CamOn )
 	{
@@ -1007,7 +1022,10 @@ extern "C" void IOSCameraViewEnd( UViewport* Viewport )
 {
 	APlayerController* P = Viewport ? Viewport->Actor : NULL;
 	if( SavedHUD )
+	{
 		SavedHUD->bHideHUD = SavedHideHUD;
+		SavedHUD->bCrosshairShow = SavedCrosshair;
+	}
 	SavedHUD = NULL;
 	if( P && P == PC && Stage != STAGE_NONE && CamOn )
 		P->bBehindView = SavedBehindView;

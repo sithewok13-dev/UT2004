@@ -11,6 +11,9 @@
 #if __IOS__
 extern "C" void IOSGameMenuInset(float* Left,float* Right);
 extern "C" void IOSRenderTauntIcons(UViewport* Viewport,FRenderInterface* RI);
+// The menus' render viewport while they draw (UCanvas::execDrawActorClipped places its 3D views in
+// it): left and width in pixels, width 0 when there is none.
+INT GIOSMenuX0 = 0, GIOSMenuWidth = 0;
 #endif
 extern int QueueScreenShot; // sjs label hack
 //
@@ -1744,6 +1747,8 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 				Viewport->Canvas->pCanvasUtil->Flush();
 			RI->SetViewport( X0, 0, Width, Viewport->SizeY );
 			MenuInset = 1;
+			GIOSMenuX0 = X0;
+			GIOSMenuWidth = Width;
 		}
 	}
 #endif
@@ -1756,6 +1761,7 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 			Viewport->Canvas->pCanvasUtil->Flush();
 		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
 	}
+	GIOSMenuX0 = GIOSMenuWidth = 0;
 #endif
 
 	unclock(GStats.DWORDStats(GEngineStats.STATS_Game_InteractionPostRender));
