@@ -1,7 +1,8 @@
 # Builds UT2004 for iPhone and iPad on every push to the iOS branch and publishes UT2004.ipa as this
 # repo's Latest release, "ios-latest" (the owner's call, Dec 2026: a normal download, as their other
-# ports). The build is the same as the ios entry of ci.yml and of sithewok13-dev/ut2004-builder's
-# build.yml (which players can still use to build their own copy).
+# ports), its tag moved to the built commit each time (so its "Source code" zip is that build's).
+# The build is the same as the ios entry of ci.yml and of sithewok13-dev/ut2004-builder's build.yml
+# (which players can still use to build their own copy).
 #
 # No game content goes in: the app gets the game files itself on its first start (a free download),
 # or the player copies them in. The step "Stamp the build..." fails if any map, texture, sound,
@@ -226,8 +227,14 @@ jobs:
             "**Thank you** to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the Internet Archive for the free game download, and to Epic Games and Digital Extremes for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership) (contact@ut2004.dev)." \
             > "$RUNNER_TEMP/latest.md"
           if gh release view ios-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # The tag moves to this build's commit, so the release's "Source code" downloads are this
+            # build's code (a release's tag that exists already stays where it is otherwise)
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/ios-latest" \
+              -f sha="$GITHUB_SHA" -F force=true --silent ||
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f ref=refs/tags/ios-latest -f sha="$GITHUB_SHA" --silent
             gh release edit ios-latest --repo "$GITHUB_REPOSITORY" --title "iOS latest build" \
-              --notes-file "$RUNNER_TEMP/latest.md" --prerelease=false --latest
+              --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/latest.md" --prerelease=false --latest
             gh release upload ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
