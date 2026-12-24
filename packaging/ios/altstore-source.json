@@ -36,13 +36,13 @@
       "versions": [
         {
           "version": "3369",
-          "buildVersion": "222",
-          "marketingVersion": "build 2",
-          "date": "2026-12-24T19:41:11Z",
-          "localizedDescription": "Build 2 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+          "buildVersion": "224",
+          "marketingVersion": "build 4",
+          "date": "2026-12-24T23:01:41Z",
+          "localizedDescription": "Build 4 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
           "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
-          "size": 29534401,
-          "sha256": "e07b812c198b922c3ebebfe8c1f3f4821df9be2af25b44640535888ba5a839ae",
+          "size": 29534389,
+          "sha256": "88c8a5db2f1f2919c17d94c8ac451ab003d4073e01c6617642aee332bf39c0ab",
           "minOSVersion": "18.0"
         }
       ],
@@ -55,10 +55,10 @@
         }
       },
       "version": "3369",
-      "versionDate": "2026-12-24T19:41:11Z",
-      "versionDescription": "Build 2 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+      "versionDate": "2026-12-24T23:01:41Z",
+      "versionDescription": "Build 4 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
       "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
-      "size": 29534401
+      "size": 29534389
     }
   ],
   "news": []
