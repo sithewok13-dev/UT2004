@@ -926,15 +926,37 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
   _aButtons[BTN_PREVWPN].x = left + 84;
   _aButtons[BTN_NEXTWPN].y = _aButtons[BTN_PREVWPN].y = topLeftY;
   // (UT2004) USE right of JUMP and a little above it, nearly in line with ALT FIRE (the owner's
-  // spot): on the thumb's arc, clear of its swipe to look up (it shows when there is something to use)
+  // spot): on the thumb's arc, clear of its swipe to look up (it shows when there is something to use).
+  // Inside the safe area, raised (not moved right) until it is 8 pt clear of JUMP and ALT FIRE (the
+  // gap ALT FIRE keeps from JUMP), no higher than ALT FIRE may go (below the top row). Only where
+  // that can't be (a small screen with Display Zoom) out into the side inset, clear of the camera
+  // cutout as ALT FIRE is, then 2 pt clear (as ALT FIRE, failing all else); failing those, as high
+  // as it may go. (Build 1 moved it right by the cluster's gap to clear JUMP, which JUMP's place
+  // 76 pt from the safe edge always needed: it sat 41 pt past the safe edge on every phone, over
+  // the cutout's side, and off the screen on an SE.)
   {
     const IOSTouchButton *j = &_aButtons[BTN_JUMP], *a = &_aButtons[BTN_CROUCH];
     IOSTouchButton *u = &_aButtons[BTN_MAP];
-    u->x = fmin(a->x - 6.0, right - u->radius - 4.0);
-    u->y = j->y - 10.0;
-    const double clear = j->radius + u->radius + IOSTOUCH_CLUSTER_GAP;
-    const double dist = hypot(u->x - j->x, u->y - j->y);
-    if (dist < clear && dist > 0.0) u->x = j->x + clear; // (a narrow screen: kept clear of JUMP)
+    const double UR = u->radius, yMin = top + 60 + UR;
+    u->x = fmin(a->x - 6.0, right - UR - 4.0);
+    u->y = fmax(j->y - 10.0, yMin);
+    int bFound = 0;
+    for (int pass = 0; pass < 3 && !bFound; pass++) {
+      const double xMax = pass ? W - 4.0 - UR : right - UR - 4.0, gap = pass == 2 ? 2.0 : 8.0;
+      for (double px = fmin(a->x - 6.0, xMax); px <= xMax && !bFound; px += 2.0) {
+        for (double py = j->y - 10.0; py >= yMin; py -= 1.0) {
+          if (hypot(px - j->x, py - j->y) < j->radius + UR + gap) continue;              // clear of JUMP
+          if (hypot(px - a->x, py - a->y) < a->radius + UR + gap) continue;              // and ALT FIRE
+          if (pass && bCutout && IOSTouch_DistToSegment(px, py, cutX, H * 0.5 - cutHalf, cutX, H * 0.5 + cutHalf) < UR + cutR + 2)
+            continue;                                                                     // clear of the cutout
+          u->x = px;
+          u->y = py;
+          bFound = 1;
+          break;
+        }
+      }
+    }
+    if (!bFound) u->y = yMin;
   }
   _fMsgTop = topLeftY + _aButtons[BTN_NEXTWPN].radius + 6.0;
   _fMsgLeft = _aButtons[BTN_NEXTWPN].x - _aButtons[BTN_NEXTWPN].radius;
@@ -1173,7 +1195,7 @@ int IOSTouch_MaxFps(void)
 static float _fOpacity = 1.0f;
 static int _bOpacityOpen = 0;
 // (UT2004) DODGE: off until BUTTONS' panel shows it; TAUNT and VOICE: always shown.
-// USE: 0 AUTO (above JUMP when it would do something: ENTER, EXIT, USE), 1 always, 2 never
+// USE: 0 AUTO (right of JUMP when it would do something: ENTER, EXIT, USE), 1 always, 2 never
 static int _bShowDodge = 0, _bShowTaunt = 1, _iUseMode = 0;
 static float _fOpacityRing = 0.0f;
 
