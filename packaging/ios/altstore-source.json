@@ -33,7 +33,19 @@
           "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/face3-action-freeze.jpg"
         }
       ],
-      "versions": [],
+      "versions": [
+        {
+          "version": "3369",
+          "buildVersion": "219",
+          "marketingVersion": "build 1",
+          "date": "2026-12-24T04:07:08Z",
+          "localizedDescription": "Build 1 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+          "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
+          "size": 29534214,
+          "sha256": "645c14445785edfc42b0f876d030ad5e118e34c7ef85ad1dee4516c246a11532",
+          "minOSVersion": "18.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -41,7 +53,12 @@
           "NSLocalNetworkUsageDescription": "Finds and joins games on your local network.",
           "NSPhotoLibraryAddUsageDescription": "Saves the photos you take with CAMERA."
         }
-      }
+      },
+      "version": "3369",
+      "versionDate": "2026-12-24T04:07:08Z",
+      "versionDescription": "Build 1 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+      "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
+      "size": 29534214
     }
   ],
   "news": []
