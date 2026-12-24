@@ -1,0 +1,281 @@
+# Builds UT2004 for iPhone and iPad on every push to the iOS branch and publishes UT2004.ipa as this
+# repo's Latest release, "ios-latest" (the owner's call, Dec 2026: a normal download, as their other
+# ports). The build is the same as the ios entry of ci.yml and of sithewok13-dev/ut2004-builder's
+# build.yml (which players can still use to build their own copy).
+#
+# No game content goes in: the app gets the game files itself on its first start (a free download),
+# or the player copies them in. The step "Stamp the build..." fails if any map, texture, sound,
+# music, static mesh or animation package is in the app. What it does hold: the engine, the System
+# files and the compiled UnrealScript packages (Epic's code, as in K-Adam's own releases).
+#
+# The same run puts the build at the top of the SideStore / AltStore source
+# (packaging/ios/altstore-source.json), committed to the branch by GITHUB_TOKEN with [skip ci].
+name: iOS
+
+on:
+  push:
+    branches: [claude/adoring-davinci-ieg32j]
+    paths-ignore:
+      - 'packaging/ios/altstore-source.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, never cancelled half way through publishing; a newer push waits.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IOS_BRANCH: claude/adoring-davinci-ieg32j
+  # The same values as ci.yml.
+  VCPKG_COMMIT: 4702e381dbbd9b54d3f7e1eb565cd8981c1814cd
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+  ANGLE_REV: 4b7308a36376199c095ccb0ab69b773daa8b9fbe
+  ANGLE_CACHE_VERSION: v1
+  ANGLE_IOS_DEPLOYMENT_TARGET: '18.0'
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          # The app's build number counts the commits.
+          fetch-depth: 0
+
+      - name: Check the source has the iPhone port
+        run: |
+          [ -f iOS/CMakeLists.txt ] || { echo "::error::No iOS/CMakeLists.txt"; exit 1; }
+          echo "Building $(git rev-parse HEAD), $(git rev-list --count HEAD) commits"
+          xcodebuild -version
+
+      - name: Build tools
+        # Some vcpkg ports build with autotools.
+        run: brew install ninja pkg-config autoconf automake libtool
+
+      - name: Restore ANGLE
+        id: angle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: angle-prebuilt
+          key: angle-ios-arm64-${{ env.ANGLE_REV }}-ios${{ env.ANGLE_IOS_DEPLOYMENT_TARGET }}-${{ env.ANGLE_CACHE_VERSION }}
+      - name: Free disk space for ANGLE
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet /usr/local/lib/node_modules || true
+          df -h /
+      - name: Build ANGLE (first run only)
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          set -ex
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
+          export PATH="$RUNNER_TEMP/depot_tools:$PATH"
+          mkdir -p "$RUNNER_TEMP/angle" && cd "$RUNNER_TEMP/angle"
+          git init -q
+          git fetch --depth 1 https://github.com/google/angle "$ANGLE_REV"
+          git checkout -q FETCH_HEAD
+          cat > .gclient <<'EOF'
+          solutions = [
+            {
+              "name": ".",
+              "url": "https://chromium.googlesource.com/angle/angle.git",
+              "deps_file": "DEPS",
+              "managed": False,
+              "custom_deps": {},
+              "custom_vars": {
+                "checkout_angle_dawn_deps": False,
+              },
+            },
+          ]
+          target_os = ["ios"]
+          EOF
+          gclient sync --no-history --shallow -j8
+          df -h /
+          gn gen out/ios --args="
+            is_debug=false
+            is_component_build=false
+            symbol_level=0
+            target_os=\"ios\"
+            target_cpu=\"arm64\"
+            target_environment=\"device\"
+            ios_deployment_target=\"$ANGLE_IOS_DEPLOYMENT_TARGET\"
+            ios_enable_code_signing=false
+            angle_enable_vulkan=false
+            angle_enable_swiftshader=false
+            angle_enable_wgpu=false
+            angle_build_tests=false
+          "
+          autoninja -C out/ios libEGL libGLESv2
+          DEST="$GITHUB_WORKSPACE/angle-prebuilt"
+          mkdir -p "$DEST/out/ios"
+          cp -R include "$DEST/include"
+          cp -R out/ios/libEGL.framework out/ios/libGLESv2.framework "$DEST/out/ios/"
+          ls -la "$DEST/out/ios"/*.framework
+      - name: Save ANGLE
+        # At once, so a later failure doesn't throw the slow build away.
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: angle-prebuilt
+          key: ${{ steps.angle-cache.outputs.cache-primary-key }}
+      - name: Use ANGLE
+        run: |
+          for f in libEGL libGLESv2; do
+            file "angle-prebuilt/out/ios/$f.framework/$f"
+            otool -l "angle-prebuilt/out/ios/$f.framework/$f" | grep -A4 LC_BUILD_VERSION | grep -E 'platform|minos' || true
+          done
+          echo "ANGLE_ROOT=$GITHUB_WORKSPACE/angle-prebuilt" >> "$GITHUB_ENV"
+
+      - name: vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-ios-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'triplets/**', 'ports/**') }}
+          restore-keys: vcpkg-ios-
+      - name: vcpkg
+        run: |
+          # A whole clone (vcpkg.json's baseline needs the history), retried: a clone can be cut off half way.
+          for i in 1 2 3 4; do
+            rm -rf vcpkg
+            git clone -q https://github.com/microsoft/vcpkg && git -C vcpkg checkout -q "$VCPKG_COMMIT" && break
+            [ $i = 4 ] && exit 1; sleep $((i * 20))
+          done
+          # GitHub's release downloads fail now and then, a retry gets through.
+          for i in 1 2 3 4; do vcpkg/bootstrap-vcpkg.sh -disableMetrics && break; [ $i = 4 ] && exit 1; sleep $((i * 20)); done
+          mkdir -p vcpkg-cache
+
+      - name: Configure
+        run: cmake --preset ios-arm64
+      - name: Build
+        # A download now and then fails; a second try only repeats what failed.
+        run: cmake --build --preset ios-arm64-release || { sleep 60 && cmake --build --preset ios-arm64-release; }
+
+      - name: Check the app draws with ANGLE
+        # The gl* calls must go to ANGLE's libGLESv2, never to Apple's OpenGL ES.
+        run: |
+          APP=$(find build/ios-arm64 -name 'UT2004.app' -type d -path '*Release*' | head -1)
+          [ -n "$APP" ] || APP=$(find build/ios-arm64 -name '*.app' -type d | grep -v ipa | head -1)
+          BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          LIBS=$(otool -L "$BIN")
+          echo "$LIBS"
+          ls "$APP/Frameworks"
+          if echo "$LIBS" | grep -q 'OpenGLES.framework'; then echo "Apple's OpenGL ES is linked"; exit 1; fi
+          echo "$LIBS" | grep -q '@rpath/libGLESv2.framework'
+          SYMS=$(nm -m "$BIN" | grep ' _glDrawElements ' || true)
+          echo "$SYMS"
+          echo "$SYMS" | grep -q 'from libGLESv2'
+
+      - name: Stamp the build and check it holds no game content
+        # The build stamp under the open MENU tray ("build 3 · Dec 16") reads these two keys.
+        run: |
+          [ -f build/ios-arm64/UT2004.ipa ] || { echo "::error::The build made no UT2004.ipa"; exit 1; }
+          rm -rf ipa && mkdir ipa && cd ipa
+          unzip -q ../build/ios-arm64/UT2004.ipa
+          day=$(date -u +%F); echo "SW_BUILD_DATE=$day" >> "$GITHUB_ENV"
+          /usr/libexec/PlistBuddy -c "Add :SWBuildNumber string $GITHUB_RUN_NUMBER" -c "Add :SWBuildDate string $day" \
+            Payload/UT2004.app/Info.plist
+          # Only the port's own System and script files may be in the app, never the game's content.
+          if find Payload -type d \( -name Maps -o -name Textures -o -name Sounds -o -name Music -o -name StaticMeshes -o -name Animations \) | grep .; then
+            echo "::error::Game content found in the app"; exit 1
+          fi
+          if find Payload -type f \( -iname '*.ut2' -o -iname '*.utx' -o -iname '*.uax' -o -iname '*.usx' -o -iname '*.ukx' -o -iname '*.ogg' \) | grep .; then
+            echo "::error::Game content found in the app"; exit 1
+          fi
+          # What the app holds, by kind: the engine, the System files and the compiled UnrealScript
+          # packages (.u, code that K-Adam's own releases ship too), nothing of the maps, textures,
+          # sounds or music.
+          find Payload -type f | awk -F/ '{ n = $NF; i = match(n, /\.[^.]*$/); print (i ? tolower(substr(n, i + 1)) : "(none)") }' \
+            | sort | uniq -c | sort -rn | tee ../kinds.txt
+          # zip keeps the executable bit, which the device needs.
+          zip -qry ../UT2004.ipa Payload
+          cd .. && rm -rf ipa
+          echo "UT2004.ipa: $(du -h UT2004.ipa | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UT2004-ipa
+          path: UT2004.ipa
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish to "ios-latest" release
+        if: github.ref_name == env.IOS_BRANCH
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          R=https://github.com/$GITHUB_REPOSITORY
+          printf '%s\n' "Build $BUILD · $SW_BUILD_DATE" \
+            "The newest build of Unreal Tournament 2004 for iPhone and iPad (unofficial), rebuilt on every push to the iOS branch (commit $GITHUB_SHA). Guide: https://github.com/sithewok13-dev/ut2004-builder#installing" \
+            "" \
+            "**Install:** download UT2004.ipa below and sideload it (it's unsigned: Feather, SideStore, AltStore or Sideloadly sign it for your device), or add the SideStore / AltStore source https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$IOS_BRANCH/packaging/ios/altstore-source.json. iOS 18 or newer. On its first start the app downloads the free game files for you (ten maps, about 1 GB, or the whole game from the Internet Archive), or uses a UT2004 folder you copied in." \
+            "" \
+            "**No game content is included:** no maps, textures, sounds or music. The app holds the engine and the game's compiled UnrealScript code, as K-Adam's own releases do." \
+            "" \
+            "**Thank you** to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the Internet Archive for the free game download, and to Epic Games and Digital Extremes for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership) (contact@ut2004.dev)." \
+            > "$RUNNER_TEMP/latest.md"
+          if gh release view ios-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit ios-latest --repo "$GITHUB_REPOSITORY" --title "iOS latest build" \
+              --notes-file "$RUNNER_TEMP/latest.md" --prerelease=false --latest
+            gh release upload ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "iOS latest build" --notes-file "$RUNNER_TEMP/latest.md" --latest
+          fi
+          {
+            echo "## Published"
+            echo "- **ios-latest:** $R/releases/tag/ios-latest (build $BUILD)"
+            echo "- **What the app holds, by file kind:**"
+            echo '```'; cat kinds.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The same runs: the SideStore / AltStore source gets this build at the top, downloading from
+      # ios-latest (size, SHA-256, date), committed to the branch with GITHUB_TOKEN ([skip ci]; such a
+      # push starts no run anyway). continue-on-error: the release itself is already out.
+      - name: Add this build to the SideStore / AltStore source
+        if: github.ref_name == env.IOS_BRANCH
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          trap 'echo "::warning::The SideStore / AltStore source was not updated for build ${BUILD}."' ERR
+          SRC="$RUNNER_TEMP/altstore-source"
+          rm -rf "$SRC"
+          git clone --quiet --depth 1 --branch "$IOS_BRANCH" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$SRC"
+          git -C "$SRC" config user.name "github-actions[bot]"
+          git -C "$SRC" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DESC=$(printf 'Build %s · %s: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing' "$BUILD" "$SW_BUILD_DATE")
+          for attempt in 1 2 3; do
+            python3 -I packaging/ios/update_altstore_source.py \
+              --source "$SRC/packaging/ios/altstore-source.json" \
+              --tag ios-latest --build "$BUILD" --description "$DESC" --ipa UT2004.ipa
+            if git -C "$SRC" diff --quiet; then
+              echo "The source already has build ${BUILD}"
+              break
+            fi
+            git -C "$SRC" commit --quiet -am "iOS: build ${BUILD} in the SideStore / AltStore source [skip ci]"
+            if git -C "$SRC" push --quiet origin "HEAD:${IOS_BRANCH}"; then
+              echo "Added build ${BUILD} to the source"
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              false # gives up (the warning above)
+            fi
+            git -C "$SRC" fetch --quiet --depth 1 origin "$IOS_BRANCH"
+            git -C "$SRC" reset --quiet --hard FETCH_HEAD
+          done
+          rm -rf "$SRC"
