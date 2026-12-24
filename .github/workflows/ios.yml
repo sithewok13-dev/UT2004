@@ -224,6 +224,8 @@ jobs:
             "" \
             "**No game content is included:** no maps, textures, sounds or music. The app holds the engine and the game's compiled UnrealScript code, as K-Adam's own releases do." \
             "" \
+            "**Found a bug?** Please report it at https://github.com/sithewok13-dev/ut2004-builder/issues, not to K-Adam's project. Say what you were doing and which build you have (hold MENU: it's under the tray). UT2004.log, in Files > On My iPhone > UT2004 > System, helps too." \
+            "" \
             "**Thank you** to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the Internet Archive for the free game download, and to Epic Games and Digital Extremes for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership) (contact@ut2004.dev)." \
             > "$RUNNER_TEMP/latest.md"
           if gh release view ios-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
