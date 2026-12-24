@@ -2,6 +2,9 @@
 // right before each draw.
 
 #include "OpenGLDrv.h"
+#ifdef SDL_PLATFORM_IOS
+extern "C" unsigned int GIOSDrawCalls; // (the log's 5 s timing line, OpenGLRenderDevice.cpp)
+#endif
 
 FOpenGLRenderInterface::FOpenGLRenderInterface(UOpenGLRenderDevice* InRenDev)
 :	RenDev(InRenDev), Viewport(NULL), SavedStateIndex(0), PrecacheMode(PRECACHE_All), FocusDiopters(0.f), FocusTime(0.0), ViewFog(0,0,0,0), FogUp(0,0,1), FogTime(0.0), DynamicStride(0), DynamicSize(0), DynamicComponents(0), DynamicIndices(NULL), DynamicIndicesFirst(0), ProbeMap(NAME_None)
@@ -606,8 +609,19 @@ void FOpenGLRenderInterface::Commit()
 	Scene.Ambient = FPlane(Ambient.X,Ambient.Y,Ambient.Z,NumLights);
 	if( !GL.Valid || appMemcmp(&Scene,&GL.Scene,sizeof(Scene)) != 0 )
 	{
+#ifdef SDL_PLATFORM_IOS
+		// A fresh slice each time: rewriting a block the GPU still reads makes Apple's driver wait for it.
+		INT Offset = 0;
+		if( BYTE* Dest = RenDev->SceneRing.Lock(sizeof(Scene),RenDev->UniformAlignment,Offset) )
+		{
+			appMemcpy(Dest,&Scene,sizeof(Scene));
+			RenDev->SceneRing.Unlock();
+			glBindBufferRange(GL_UNIFORM_BUFFER,0,RenDev->SceneRing.Buffer,Offset,sizeof(Scene));
+		}
+#else
 		glBindBuffer(GL_UNIFORM_BUFFER,RenDev->SceneBuffer);
 		glBufferSubData(GL_UNIFORM_BUFFER,0,sizeof(Scene),&Scene);
+#endif
 		GL.Scene = Scene;
 		GL.Valid = 1;
 	}
@@ -886,6 +900,9 @@ void FOpenGLRenderInterface::DrawPrimitive(EPrimitiveType PrimitiveType,INT Firs
 		}
 		else
 			glDrawArrays(Mode,FirstIndex,Count);
+#ifdef SDL_PLATFORM_IOS
+		GIOSDrawCalls++;
+#endif
 	}
 	if( DepthPass || ReflectivityPass )
 		glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,RenDev->GL.AlphaMask);

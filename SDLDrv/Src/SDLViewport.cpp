@@ -18,6 +18,9 @@
 
 #include "GamepadMotion.hpp"
 #include "SDLDrv.h"
+#if __IOS__
+#include "IOSAngle.h"
+#endif
 
 // Duplicated here for convenience.
 enum EEditorMode
@@ -311,7 +314,9 @@ FLOAT USDLViewport::GUIFontScale()
 	SDL_Window* Window = GetOuterUSDLClient()->Window;
 	if( !Window || !SDL_HasScreenKeyboardSupport() )
 		return 1.f;
-	FLOAT Points = SizeX / Max( SDL_GetDisplayContentScale( SDL_GetDisplayForWindow( Window ) ), 1.f );
+	// Android tells the density as the display's content scale, iOS as the window's pixel density (3 on a phone).
+	FLOAT Density = Max( SDL_GetDisplayContentScale( SDL_GetDisplayForWindow( Window ) ), SDL_GetWindowPixelDensity( Window ) );
+	FLOAT Points = SizeX / Max( Density, 1.f );
 	return Clamp( 2000.f / Points, 1.f, 2.5f );
 }
 
@@ -897,7 +902,9 @@ void USDLViewport::SetMouseCapture( UBOOL Capture, UBOOL Clip, UBOOL OnlyFocus )
 //
 // Update input for this viewport.
 //
-enum { TAP_None, TAP_Wait, TAP_WaitRelease, TAP_Press, TAP_PressRelease, TAP_Release };
+// Hold and Scroll, iOS: a finger in a menu presses once it has rested a moment, or scrolls what is
+// under it with wheel notches once it has moved up or down, the way lists scroll on a phone.
+enum { TAP_None, TAP_Wait, TAP_WaitRelease, TAP_Press, TAP_PressRelease, TAP_Release, TAP_Hold, TAP_Scroll };
 
 void USDLViewport::UpdateTap()
 {
@@ -924,7 +931,23 @@ void USDLViewport::UpdateTap()
 			CauseInputEvent( IK_LeftMouse, IST_Release );
 			TapState = TAP_None;
 			break;
+		case TAP_Hold:
+			if( appSeconds() - TapDownTime >= 0.15 )
+				TapState = TAP_Press;
+			break;
 	}
+#if __IOS__
+	// A finger held still in a menu right-clicks: the menus' right-click menus, such as the
+	// server list's (Open IP, Add to Favorites). Not over something to drag (the bot page's characters).
+	if( TapLong == 1 && TapState == TAP_None && appSeconds() - TapDownTime >= 0.8
+		&& GUIController && GUIController->bActive && !OverDropSource() )
+	{
+		CauseInputEvent( IK_LeftMouse, IST_Release );
+		CauseInputEvent( IK_RightMouse, IST_Press );
+		CauseInputEvent( IK_RightMouse, IST_Release );
+		TapLong = 2;
+	}
+#endif
 }
 
 void USDLViewport::UpdateGamepad( UBOOL InMenu, FLOAT DeltaSeconds )
@@ -1007,6 +1030,10 @@ void USDLViewport::UpdateCursor( UBOOL InMenu )
 	// UGameEngine::Tick releases and restores the grab for them.
 	// The on-screen controls show in game only, opening a menu lets go of them.
 	UBOOL ShowVJ = USDLClient::VirtualPad && !InMenu;
+#if __IOS__
+	// The iOS touch overlay takes the place of these controls (SDLTouchIOS.cpp).
+	ShowVJ = 0;
+#endif
 	if( bShowWindowsMouse != WindowsMouseShown || ShowVJ != VJShown )
 	{
 		WindowsMouseShown = bShowWindowsMouse;
@@ -1081,6 +1108,22 @@ void USDLViewport::KeyEvent( const SDL_KeyboardEvent& Event )
 		Client->Engine->Key( this, (EInputKey)(Key - IK_A + 1), Key - IK_A + 1 );
 }
 
+#if __IOS__
+// Whether the menu's control under the pointer can be dragged (GUIController's ActiveControl, a
+// GUIComponent with bDropSource: XInterface's script classes, read by name).
+UBOOL USDLViewport::OverDropSource()
+{
+	UObject* Controller = GUIController;
+	UObjectProperty* Active = Controller ? FindField<UObjectProperty>( Controller->GetClass(), TEXT("ActiveControl") ) : NULL;
+	UObject* Control = Active ? *(UObject**)((BYTE*)Controller + Active->Offset) : NULL;
+	UBoolProperty* Source = Control ? FindField<UBoolProperty>( Control->GetClass(), TEXT("bDropSource") ) : NULL;
+	return Source && (*(BITFIELD*)((BYTE*)Control + Source->Offset) & Source->BitMask);
+}
+
+extern DWORD GIOSScreenTaps;
+extern "C" void IOSGameMenuInset( float* Left, float* Right );
+#endif
+
 void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL InMenu, FLOAT& DX, FLOAT& DY )
 {
 	static const EInputKey MouseButtons[] = { IK_None, IK_LeftMouse, IK_MiddleMouse, IK_RightMouse, IK_Mouse4, IK_Mouse5, IK_Mouse6, IK_Mouse7, IK_Mouse8 };
@@ -1088,6 +1131,11 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 	// Touch and pen arrive as fingers too. VJShown follows a frame later, VirtualPad at once.
 	if( VJShown && USDLClient::VirtualPad && Event.which != SDL_TOUCH_MOUSEID && Event.which != SDL_PEN_MOUSEID )
 		SwitchVirtualJoystick( 0 );
+#if __IOS__
+	// The intro's tap to skip (IOSTouchFrame).
+	if( Event.which == SDL_TOUCH_MOUSEID && Event.type == SDL_EVENT_MOUSE_BUTTON_UP )
+		GIOSScreenTaps++;
+#endif
 	if( Event.which == SDL_TOUCH_MOUSEID && Event.button == SDL_BUTTON_LEFT )
 	{
 		if( InMenu && Event.type == SDL_EVENT_MOUSE_BUTTON_DOWN )
@@ -1095,13 +1143,46 @@ void USDLViewport::MouseButtonEvent( const SDL_MouseButtonEvent& Event, UBOOL In
 			FLOAT Density = SDL_GetWindowPixelDensity( Client->Window );
 			WindowsMouseX = Event.x * Density;
 			WindowsMouseY = Event.y * Density;
+#if __IOS__
+			// The menus draw between margins (UnRender.cpp), so the tap goes where it is on the menu.
+			float Left, Right;
+			IOSGameMenuInset( &Left, &Right );
+			FLOAT X0 = appFloor( Left * SizeX ), Width = SizeX - X0 - appFloor( Right * SizeX );
+			if( Width > SizeX / 2 && Width < SizeX )
+				WindowsMouseX = Clamp<FLOAT>( (WindowsMouseX - X0) * SizeX / Width, 0.f, SizeX );
+#endif
 			// The motion before it is already in this position.
 			DX = DY = 0;
 			if( TapState == TAP_Release )
 				CauseInputEvent( IK_LeftMouse, IST_Release );
+#if __IOS__
+			TapState = TAP_Hold;
+			TapDownTime = appSeconds();
+			TapMoved = TapMovedX = TapScroll = 0.f;
+			TapLong = Event.which == SDL_TOUCH_MOUSEID ? 1 : 0;
+			TapLongMoved = 0.f;
+#else
 			TapState = TAP_Wait;
+#endif
 			return;
 		}
+#if __IOS__
+		// After a long press's right-click the lift lets go of nothing (the left button is already up,
+		// and a click would pick from the menu that just opened under the finger).
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && TapLong == 2 )
+		{
+			TapLong = 0;
+			return;
+		}
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP )
+			TapLong = 0;
+		// Lifted before the press: a tap. After scrolling: nothing.
+		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && (TapState == TAP_Hold || TapState == TAP_Scroll) )
+		{
+			TapState = TapState == TAP_Hold ? TAP_WaitRelease : TAP_None;
+			return;
+		}
+#endif
 		// Also when the menu closed meanwhile, so the press still comes before its release.
 		if( Event.type == SDL_EVENT_MOUSE_BUTTON_UP && (TapState == TAP_Wait || TapState == TAP_Press) )
 		{
@@ -1144,6 +1225,64 @@ void USDLViewport::MouseMotionEvent( const SDL_MouseMotionEvent& Event, UBOOL In
 	}
 	if( !InMenu && Client->VJWanted && (Event.which == SDL_TOUCH_MOUSEID || Event.which == SDL_PEN_MOUSEID) )
 		return;
+#if __IOS__
+	// A finger down in a menu that has not pressed yet: once it has moved, up or down it scrolls
+	// what is under it (a wheel notch per list row), across it scrolls a list sideways (the bot
+	// page's characters) -- unless what is under it can be dragged (a character onto a team: a
+	// GUI drop source) and the finger goes up or down: then it presses there and drags.
+	if( TapLong == 1 && Event.which == SDL_TOUCH_MOUSEID )
+	{
+		TapLongMoved += Abs( Event.xrel ) + Abs( Event.yrel );
+		if( TapLongMoved >= 10.f )
+			TapLong = 0;
+	}
+	if( InMenu && Event.which == SDL_TOUCH_MOUSEID && (TapState == TAP_Hold || TapState == TAP_Scroll) )
+	{
+		if( TapState == TAP_Hold )
+		{
+			TapMoved += Abs( Event.yrel );
+			TapMovedX += Abs( Event.xrel );
+			if( Max( TapMoved, TapMovedX ) < 10.f )
+				return;
+			UBOOL Across = TapMovedX > TapMoved;
+			if( !Across && OverDropSource() )
+			{
+				CauseInputEvent( IK_LeftMouse, IST_Press );
+				TapState = TAP_None;	// (the motion moves the pointer, the finger's lift lets go)
+				goto Move;
+			}
+			TapState = TAP_Scroll;
+			TapScrollAcross = Across;
+			TapScroll = 0.f;
+		}
+		// Points, about a list row with the phone's menu fonts (a portrait across).
+		const FLOAT Row = TapScrollAcross ? 40.f : 16.f;
+		TapScroll += TapScrollAcross ? Event.xrel : Event.yrel;
+		while( Abs( TapScroll ) >= Row )
+		{
+			// The finger going up shows what is further down; going left, what is further right
+			// (the bot page's character strip takes a wheel notch up as a step right).
+			EInputKey Key = (TapScroll < 0.f) != (TapScrollAcross != 0) ? IK_MouseWheelDown : IK_MouseWheelUp;
+			CauseInputEvent( Key, IST_Press );
+			CauseInputEvent( Key, IST_Release );
+			TapScroll -= TapScroll < 0.f ? -Row : Row;
+		}
+		return;
+	}
+Move:
+	// A finger in a menu moves the pointer with it (the pointer is in pixels, a finger's motion in
+	// points; the menus are drawn between margins, see UnRender.cpp).
+	if( InMenu && Event.which == SDL_TOUCH_MOUSEID )
+	{
+		float Left, Right;
+		IOSGameMenuInset( &Left, &Right );
+		FLOAT Scale = SDL_GetWindowPixelDensity( Client->Window ) / Max( 1.f - Left - Right, 0.5f );
+		MouseMoved = true;
+		DX += Event.xrel * Scale;
+		DY += Event.yrel * SDL_GetWindowPixelDensity( Client->Window );
+		return;
+	}
+#endif
 	if ((!MouseIsGrabbed) && (Client->IgnoreUngrabbedMouse))
 		return;
 
@@ -1262,6 +1401,9 @@ void USDLViewport::UpdateInput( UBOOL Reset, FLOAT DeltaSeconds )
 	UpdateGamepad( InMenu, DeltaSeconds );
 	UpdateCursor( InMenu );
 	UpdateTextInput( InMenu );
+#if __IOS__
+	IOSTouchFrame( InMenu );
+#endif
 
 	// Mouse movement management.
 	UBOOL MouseMoved = false;
@@ -1563,8 +1705,8 @@ UBOOL USDLViewport::ResizeViewport( DWORD NewBlitFlags, INT InNewX, INT InNewY, 
 	// Set new info.
 	BlitFlags = NewBlitFlags & ~BLIT_ParameterFlags;
 
-#ifdef __ANDROID__
-	// The launcher's splash window becomes the game window, Android has only one.
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
+	// The launcher's splash window becomes the game window, phones have only one.
 	if( !Client->Window )
 	{
 		SDL_Window** Windows = SDL_GetWindows( NULL );
@@ -1579,7 +1721,13 @@ UBOOL USDLViewport::ResizeViewport( DWORD NewBlitFlags, INT InNewX, INT InNewY, 
 	if( !Client->Window )
 	{
 		// Resizable from the start, since in a browser SDL follows the page's canvas size only for such a window.
-		Client->Window = SDL_CreateWindow( "", NewX, NewY, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | (GIsEditor ? 0 : SDL_WINDOW_RESIZABLE) );
+#if __IOS__
+		// A Metal window: ANGLE draws into a Metal view on it (iOS/touch/IOSAngle.h), SDL has no OpenGL here.
+		const SDL_WindowFlags GLFlag = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
+		const SDL_WindowFlags GLFlag = SDL_WINDOW_OPENGL;
+#endif
+		Client->Window = SDL_CreateWindow( "", NewX, NewY, GLFlag | SDL_WINDOW_HIDDEN | (GIsEditor ? 0 : SDL_WINDOW_RESIZABLE) );
 		if( !Client->Window )
 			appErrorf( TEXT("Couldn't create window: %s"), appFromAnsi(SDL_GetError()) );
 
@@ -1602,9 +1750,16 @@ UBOOL USDLViewport::ResizeViewport( DWORD NewBlitFlags, INT InNewX, INT InNewY, 
 	// A null render device may have opened the window first.
 	if( (NewBlitFlags & BLIT_OpenGL) && !Client->GLContext )
 	{
+#if __IOS__
+		// ANGLE on Metal, not Apple's OpenGL ES (iOS/touch/IOSAngle.h). GLContext only marks that there is one.
+		if( !IOSAngle_CreateContext( Client->Window ) )
+			appErrorf( TEXT("Couldn't start the graphics (ANGLE): %s"), appFromAnsi(IOSAngle_GetError()) );
+		Client->GLContext = (SDL_GLContext)1;
+#else
 		Client->GLContext = SDL_GL_CreateContext( Client->Window );
 		if( !Client->GLContext )
 			appErrorf( TEXT("Couldn't create OpenGL context: %s"), appFromAnsi(SDL_GetError()) );
+#endif
 	}
 
 	// User resizing already gave the window its size.

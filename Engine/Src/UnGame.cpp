@@ -66,9 +66,18 @@ static void SetupFirstRunPlayer()
 	cleanup!!
 -----------------------------------------------------------------------------*/
 
+#if __IOS__
+extern "C" void IOSTouch_Hide(void);
+#endif
+
 void UGameEngine::PaintProgress( AVignette* Vignette, FLOAT Progress )
 {
 	guard(PaintProgress);
+
+#if __IOS__
+	// No touch controls over the loading screen: the next frame brings them back.
+	IOSTouch_Hide();
+#endif
 
     if( !Client || Client->Viewports.Num()==0 )
         return;
@@ -613,6 +622,17 @@ UBOOL UGameEngine::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 	else if( ParseCommand(&Cmd,TEXT("EXIT")) || ParseCommand(&Cmd,TEXT("QUIT")))
 	{
+#if __IOS__
+		// An iOS app does not close itself, a quit left a blank screen: Exit Game goes back to the
+		// main menu. The main menu's own Exit is hidden (SDLTouchIOS.cpp).
+		if( GLevel && GLevel != GEntry )
+		{
+			if( Client && Client->Viewports.Num() && Client->Viewports(0)->GUIController )
+				Client->Viewports(0)->GUIController->eventCloseAll(0,1);
+			return Exec( TEXT("DISCONNECT"), Ar );
+		}
+		return 1;
+#endif
 		if( GLevel && GLevel->NetDriver && GLevel->NetDriver->ServerConnection && GLevel->NetDriver->ServerConnection->Channels[0] )
 		{
 			GLevel->NetDriver->ServerConnection->Channels[0]->Close();
@@ -2789,6 +2809,11 @@ ULevel* UGameEngine::LoadMap( const FURL& URL, UPendingLevel* Pending, const TMa
 //
 // Draw a global view.
 //
+#if __IOS__
+extern "C" void IOSCameraView( UViewport* Viewport, AActor*& CameraActor, FVector& Location, FRotator& Rotation, FLOAT& Fov );
+extern "C" void IOSCameraViewEnd( UViewport* Viewport );
+#endif
+
 void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* HitSize )
 {
 	guard(UGameEngine::Draw);
@@ -2814,6 +2839,13 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 
 	if(Viewport->Actor->XLevel != GLevel)
 		return;
+
+	// The view's field of view; on iOS the CAMERA may take the view over for this frame
+	// (SDLCameraIOS.cpp), and put back what it changed once it is drawn.
+	FLOAT DrawFov = Viewport->Actor->FovAngle;
+#if __IOS__
+	IOSCameraView( Viewport, CameraActor, CameraLocation, CameraRotation, DrawFov );
+#endif
 
 	// Render the level.
 	UpdateConnectingMessage();
@@ -2956,7 +2988,7 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 			Viewport->RI->Clear();
 		}
 
-		FPlayerSceneNode	SceneNode(Viewport,&Viewport->RenderTarget,CameraActor,CameraLocation,CameraRotation,Viewport->Actor->FovAngle);
+		FPlayerSceneNode	SceneNode(Viewport,&Viewport->RenderTarget,CameraActor,CameraLocation,CameraRotation,DrawFov);
 	
 		Viewport->LodSceneNode = &SceneNode;
 
@@ -3036,6 +3068,9 @@ void UGameEngine::Draw( UViewport* Viewport, UBOOL Blit, BYTE* HitData, INT* Hit
 	}
 
 	Viewport->Actor->Level->LevelAction = SavedAction;
+#if __IOS__
+	IOSCameraViewEnd( Viewport );
+#endif
 
 	unclock(GStats.DWORDStats( GEngineStats.STATS_Frame_RenderCycles ));
 

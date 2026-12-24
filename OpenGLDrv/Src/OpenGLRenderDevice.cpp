@@ -10,6 +10,10 @@ UOpenGLRenderDevice::UOpenGLRenderDevice()
 :	RenderInterface(this)
 ,	DynamicVertexBuffer(GL_ARRAY_BUFFER)
 ,	DynamicIndexBuffer(GL_ELEMENT_ARRAY_BUFFER)
+#ifdef SDL_PLATFORM_IOS
+,	SceneRing(GL_UNIFORM_BUFFER)
+,	UniformAlignment(256)
+#endif
 {
 	LockedViewport	= NULL;
 	ContextReady	= 0;
@@ -261,8 +265,111 @@ void UOpenGLRenderDevice::ResetStateCache()
 	appMemset(GL.Samplers,0xff,sizeof(GL.Samplers));
 }
 
+#ifdef SDL_PLATFORM_IOS
+// The game draws through ANGLE on Metal, not Apple's OpenGL ES (iOS/touch/IOSAngle.h): its context,
+// window surface and present stand in for SDL_GL_*'s. The window's framebuffer is ANGLE's default one, 0.
+#include "IOSAngle.h"
+#define SDL_GL_GetCurrentWindow()		IOSAngle_Window()
+#define SDL_GL_GetProcAddress(Name)		IOSAngle_GetProcAddress(Name)
+#define SDL_GL_SetSwapInterval(Interval)	IOSAngle_SetSwapInterval(Interval)
+#define SDL_GL_SwapWindow(Window)		IOSAngle_SwapBuffers()
+// The framebuffer SDL's view drew into when the context was made, in case the window property lacks it.
+static GLint GIOSViewFramebuffer = 0;
+static INT GIOSFramesLogged = 0;
+// Frames shown, for the touch overlay's FPS readout (SDLTouchIOS.cpp).
+extern "C" { unsigned int GIOSPresents = 0; }
+
+// Where a frame's time goes, summed over the 5 s the log's lines cover: the engine's whole tick and
+// the frame cap's sleep (SDLLaunch.cpp), the rendering between Lock and Unlock, and Present (the
+// copy to the window and the swap, which waits when the GPU is behind). The game's own work is the
+// tick less the rendering and Present. GPU lag: how long after a present its frame was done.
+extern "C" { double GIOSTickSec = 0.0, GIOSIdleSec = 0.0; unsigned int GIOSDrawCalls = 0; }
+static DOUBLE GIOSGpuWaitSec = 0.0, GIOSDrawSec = 0.0, GIOSPresentSec = 0.0, GIOSLockStart = 0.0, GIOSGpuLagMs = 0.0;
+static DWORD GIOSGpuLagCount = 0;
+
+// The tray's PERF (iOS/touch/IOSTouch.m): while each frame draws, the costliest effects are off and
+// the world is drawn at 75% of the screen's size (scaled up; the HUD stays sharp). The player's own
+// settings are put back after every frame, so nothing lowered is ever saved or shown in the menus.
+extern "C" int IOSTouch_PerfMode(void);
+// Puts the player's settings back (in Lock, before the frame's own choice, and after Present).
+#define IOS_PERF_RESTORE() \
+	if( GIOSPerf.Lowered ) \
+	{ \
+		AmbientOcclusion		= GIOSPerf.AmbientOcclusion; \
+		ContactShadows			= GIOSPerf.ContactShadows; \
+		ScreenSpaceReflections	= GIOSPerf.ScreenSpaceReflections; \
+		DepthOfField			= GIOSPerf.DepthOfField; \
+		VolumetricFog			= GIOSPerf.VolumetricFog; \
+		GlobalIllumination		= GIOSPerf.GlobalIllumination; \
+		HeatHaze				= GIOSPerf.HeatHaze; \
+		ResolutionScale			= GIOSPerf.ResolutionScale; \
+		GIOSPerf.Lowered		= 0; \
+	}
+static struct
+{
+	UBOOL Lowered, AmbientOcclusion, ContactShadows, ScreenSpaceReflections, DepthOfField, VolumetricFog, GlobalIllumination, HeatHaze;
+	INT ResolutionScale;
+} GIOSPerf = { 0 };
+
+// The CAMERA (SDLCameraIOS.cpp, iOS/touch/IOSCapture.cpp): the frame as it goes to the screen.
+extern "C" void IOSCameraPresent(int Width,int Height);
+static GLuint GIOSReadFramebuffer = 0;
+
+// The w x h frame drawn so far into p as RGBA, the bottom row first.
+extern "C" int IOSCapture_ReadFrame(int Width,int Height,unsigned char* RGBA)
+{
+	glBindFramebuffer(GL_FRAMEBUFFER,GIOSReadFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	glReadPixels(0,0,Width,Height,GL_RGBA,GL_UNSIGNED_BYTE,RGBA);
+	return glGetError() == GL_NO_ERROR;
+}
+
+// How bright the frame drawn so far is, 0..1: the luminance of nine 16 x 16 patches spread over it
+// (the middle of each third), averaged. The selfie's AUTO flash (SDLCameraIOS.cpp).
+extern "C" float IOSCapture_FrameBrightness(int Width,int Height)
+{
+	if( Width < 64 || Height < 64 )
+		return 1.f;
+	glBindFramebuffer(GL_FRAMEBUFFER,GIOSReadFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	BYTE Patch[16 * 16 * 4];
+	DOUBLE Sum = 0.0;
+	INT Count = 0;
+	for( INT gy=1; gy<=3; gy++ )
+		for( INT gx=1; gx<=3; gx++ )
+		{
+			glReadPixels(Width * gx / 4 - 8,Height * gy / 4 - 8,16,16,GL_RGBA,GL_UNSIGNED_BYTE,Patch);
+			for( INT i=0; i<16 * 16; i++ )
+				Sum += 0.2126 * Patch[i * 4] + 0.7152 * Patch[i * 4 + 1] + 0.0722 * Patch[i * 4 + 2];
+			Count += 16 * 16;
+		}
+	return glGetError() == GL_NO_ERROR && Count ? (float)(Sum / Count / 255.0) : 1.f;
+}
+
+// A render target's pixels as RGBA, its top row first (render targets are drawn flipped, the D3D
+// way), for the touch overlay's taunt icons (SDLTouchIOS.cpp). 0 if it has no framebuffer.
+extern "C" int IOSReadRenderTarget(FRenderInterface* InRI,FRenderTarget* Target,BYTE* RGBA)
+{
+	FOpenGLRenderInterface* RI = (FOpenGLRenderInterface*)InRI;
+	FOpenGLTexture* Texture = RI->CacheTexture(Target);
+	if( !Texture || !Texture->Framebuffer )
+		return 0;
+	glBindFramebuffer(GL_FRAMEBUFFER,Texture->Framebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	glReadPixels(0,0,Texture->Width,Texture->Height,GL_RGBA,GL_UNSIGNED_BYTE,RGBA);
+	glBindFramebuffer(GL_FRAMEBUFFER,RI->RenDev->GL.Framebuffer);
+	return 1;
+}
+#endif
+
 UBOOL UOpenGLRenderDevice::InitContext()
 {
+#ifdef SDL_PLATFORM_IOS
+	// Nothing of the engine's is bound yet, so this is SDL's.
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING,&GIOSViewFramebuffer);
+	GIOSFramesLogged = 0;
+	debugf(TEXT("iOS: graphics: ANGLE on Metal, view framebuffer %i"),GIOSViewFramebuffer);
+#endif
 	debugf(TEXT("GL_VENDOR     : %s"),appFromAnsi((const ANSICHAR*)glGetString(GL_VENDOR)));
 	debugf(TEXT("GL_RENDERER   : %s"),appFromAnsi((const ANSICHAR*)glGetString(GL_RENDERER)));
 	debugf(TEXT("GL_VERSION    : %s"),appFromAnsi((const ANSICHAR*)glGetString(GL_VERSION)));
@@ -310,6 +417,10 @@ UBOOL UOpenGLRenderDevice::InitContext()
 	glBindBuffer(GL_UNIFORM_BUFFER,SceneBuffer);
 	glBufferData(GL_UNIFORM_BUFFER,sizeof(FOpenGLSceneBlock),NULL,GL_DYNAMIC_DRAW);
 	glBindBufferBase(GL_UNIFORM_BUFFER,0,SceneBuffer);
+#ifdef SDL_PLATFORM_IOS
+	glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,&UniformAlignment);
+	UniformAlignment = Max<GLint>(UniformAlignment,16);
+#endif
 
 	glPixelStorei(GL_UNPACK_ALIGNMENT,1);
 	glPixelStorei(GL_PACK_ALIGNMENT,1);
@@ -473,6 +584,9 @@ void UOpenGLRenderDevice::ReleaseObjects()
 	DestroyFramebuffer(Overlay);
 	DynamicVertexBuffer.Release();
 	DynamicIndexBuffer.Release();
+#ifdef SDL_PLATFORM_IOS
+	SceneRing.Release();
+#endif
 	if( QuadIndices )			glDeleteBuffers(1,&QuadIndices);
 	if( SceneBuffer )			glDeleteBuffers(1,&SceneBuffer);
 	if( VertexArray )			glDeleteVertexArrays(1,&VertexArray);
@@ -562,6 +676,28 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 	PrevViewValid	= FrameViewValid;
 	FrameViewValid	= 0;
 
+#ifdef SDL_PLATFORM_IOS
+	GIOSLockStart = appSeconds();
+	IOS_PERF_RESTORE();
+	if( const INT PerfLevel = IOSTouch_PerfMode() )
+	{
+		GIOSPerf.AmbientOcclusion		= AmbientOcclusion;
+		GIOSPerf.ContactShadows			= ContactShadows;
+		GIOSPerf.ScreenSpaceReflections	= ScreenSpaceReflections;
+		GIOSPerf.DepthOfField			= DepthOfField;
+		GIOSPerf.VolumetricFog			= VolumetricFog;
+		GIOSPerf.GlobalIllumination		= GlobalIllumination;
+		GIOSPerf.HeatHaze				= HeatHaze;
+		GIOSPerf.ResolutionScale		= ResolutionScale;
+		GIOSPerf.Lowered				= 1;
+		// Levels 1 and 2 keep the effects: on an iPhone 18 Pro Max (A20 Pro) under ANGLE they cost no
+		// frames. Level 3 is for older iPhones, with weaker GPUs: the costly effects off and the world
+		// at 60%. Antialiasing stays: cheap on Apple's tile-based GPUs.
+		ResolutionScale = Min(ResolutionScale,PerfLevel >= 3 ? 60 : 75);
+		if( PerfLevel >= 3 )
+			AmbientOcclusion = ContactShadows = ScreenSpaceReflections = DepthOfField = VolumetricFog = GlobalIllumination = HeatHaze = 0;
+	}
+#endif
 	// Window resizes and the menu's set ini reach the device without SetRes.
 	INT Samples = Antialiasing ? Min<INT>(4,MaxSamples) : 0;
 	CreateFramebuffer(Scene,Viewport->SizeX,Viewport->SizeY,Samples);
@@ -586,6 +722,11 @@ void UOpenGLRenderDevice::Unlock(FRenderInterface* RI)
 		for( TMultiMap<DWORD,FOpenGLProgram*>::TIterator It(Programs); It; ++It )
 			ProgramReady(It.Value(),1);
 	LockedViewport = NULL;
+#ifdef SDL_PLATFORM_IOS
+	if( GIOSLockStart > 0.0 )
+		GIOSDrawSec += appSeconds() - GIOSLockStart;
+	GIOSLockStart = 0.0;
+#endif
 }
 
 void UOpenGLRenderDevice::ResolveFramebuffer(FOpenGLFramebuffer& F,UBOOL Depth)
@@ -701,31 +842,178 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 	SDL_Window* Window = SDL_GL_GetCurrentWindow();
 	if( !Scene.Framebuffer || !Window )
 		return;
+#ifdef SDL_PLATFORM_IOS
+	const DOUBLE PresentStart = appSeconds();
+#endif
 	ResolveFramebuffer(Scene);
 
 	int Width = Scene.Width, Height = Scene.Height;
 	SDL_GetWindowSizeInPixels(Window,&Width,&Height);
+	// On iOS the window is a framebuffer object SDL made, there is no default one.
+	GLuint WindowFramebuffer = 0;
+#ifdef SDL_PLATFORM_IOS
+	// ANGLE's window surface is the default framebuffer.
+	WindowFramebuffer = (GLuint)GIOSViewFramebuffer;
+#endif
 	// Depth is not needed past the frame and the copy covers the whole window.
-	GLenum DepthStencil = GL_DEPTH_STENCIL_ATTACHMENT, Color = GL_COLOR;
+	GLenum DepthStencil = GL_DEPTH_STENCIL_ATTACHMENT, Color = WindowFramebuffer ? GL_COLOR_ATTACHMENT0 : GL_COLOR;
 	glBindFramebuffer(GL_FRAMEBUFFER,Scene.Framebuffer);
 	glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&DepthStencil);
-	glBindFramebuffer(GL_FRAMEBUFFER,0);
+	glBindFramebuffer(GL_FRAMEBUFFER,WindowFramebuffer);
 	glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&Color);
-	DrawFullscreen(CopyProgram,0,Width,Height,Scene.Texture);
+	DrawFullscreen(CopyProgram,WindowFramebuffer,Width,Height,Scene.Texture);
+#ifdef SDL_PLATFORM_IOS
+	// The CAMERA's photos read the frame as it goes to the screen (SDLCameraIOS.cpp).
+	GIOSReadFramebuffer = WindowFramebuffer;
+	IOSCameraPresent(Width,Height);
+#endif
 
+#ifdef SDL_PLATFORM_IOS
+	if( GIOSFramesLogged < 3 )
+	{
+		GIOSFramesLogged++;
+		glBindFramebuffer(GL_FRAMEBUFFER,WindowFramebuffer);
+		GLint RenderbufferWidth = 0, RenderbufferHeight = 0;
+		glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,WindowFramebuffer ? GL_COLOR_ATTACHMENT0 : GL_BACK,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&RenderbufferWidth);
+		GLint Type = RenderbufferWidth;
+		RenderbufferWidth = 0;
+		GLint Renderbuffer = 0;
+		if( Renderbuffer )
+		{
+			glBindRenderbuffer(GL_RENDERBUFFER,Renderbuffer);
+			glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_WIDTH,&RenderbufferWidth);
+			glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_HEIGHT,&RenderbufferHeight);
+		}
+		int PointsX = 0, PointsY = 0;
+		SDL_GetWindowSize(Window,&PointsX,&PointsY);
+		debugf(TEXT("iOS: present %i into framebuffer %i (status 0x%x, attachment type 0x%x, renderbuffer %i at %ix%i), window %ix%i pixels %ix%i points, scene %ix%i, flags 0x%x, GL error 0x%x"),
+			GIOSFramesLogged,WindowFramebuffer,glCheckFramebufferStatus(GL_FRAMEBUFFER),Type,Renderbuffer,RenderbufferWidth,RenderbufferHeight,
+			Width,Height,PointsX,PointsY,Scene.Width,Scene.Height,(DWORD)SDL_GetWindowFlags(Window),glGetError());
+		GL.Framebuffer = WindowFramebuffer;
+	}
+#endif
+
+#ifdef SDL_PLATFORM_IOS
+	// Freeze diagnostics: on a phone the picture stopped while the frames ran on, faster than before.
+	// That is either the present failing or the GPU no longer finishing work (a GPU fault ends
+	// the context's work without telling the CPU). Each goes to the log once, the rest every 5 s.
+	{
+		static GLsync GpuFence = NULL;
+		static DWORD GpuFenceSent = 0, PeriodStart = 0, Presents = 0, SwapFails = 0, LateGpu = 0, ErrorsLogged = 0;
+		static UBOOL SwapReported = 0, GpuReported = 0;
+		static GLenum LastError = 0;
+		DWORD Now = (DWORD)SDL_GetTicks();
+		GLenum Error = glGetError();
+		if( Error && Error != LastError && ErrorsLogged < 20 )
+		{
+			ErrorsLogged++;
+			debugf(TEXT("iOS: GL error 0x%x before present %u"),Error,Presents);
+		}
+		LastError = Error;
+		// SDL presents whatever renderbuffer is bound, expecting its own still to be. A render target
+		// made mid-match (its depth) left another bound: every present failed with GL_INVALID_OPERATION
+		// from then on, the picture froze and the frames ran on unthrottled.
+		// (Apple's OpenGL ES only: ANGLE's present doesn't depend on the bound renderbuffer.)
+		if( !SDL_GL_SwapWindow(Window) )
+		{
+			SwapFails++;
+			if( !SwapReported )
+			{
+				SwapReported = 1;
+				debugf(TEXT("iOS: present %u failed: %s"),Presents,appFromAnsi(SDL_GetError()));
+			}
+		}
+		Presents++;
+		GIOSPresents++;
+		if( GpuFence )
+		{
+			GLenum Status = glClientWaitSync(GpuFence,0,0);
+			if( Status == GL_ALREADY_SIGNALED || Status == GL_CONDITION_SATISFIED || Status == GL_WAIT_FAILED )
+			{
+				if( Status == GL_WAIT_FAILED )
+					debugf(TEXT("iOS: GPU fence wait failed, GL error 0x%x"),glGetError());
+				if( GpuReported )
+					debugf(TEXT("iOS: the GPU finished again after %u ms"),Now - GpuFenceSent);
+				GIOSGpuLagMs += Now - GpuFenceSent;
+				GIOSGpuLagCount++;
+				glDeleteSync(GpuFence);
+				GpuFence = NULL;
+				GpuReported = 0;
+			}
+			else if( Now - GpuFenceSent > 1000 )
+			{
+				LateGpu++;
+				if( !GpuReported )
+				{
+					GpuReported = 1;
+					debugf(TEXT("iOS: the GPU has not finished present %u's frame after %u ms"),Presents,Now - GpuFenceSent);
+				}
+			}
+		}
+		if( !GpuFence )
+		{
+			GpuFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+			GpuFenceSent = Now;
+		}
+		GIOSPresentSec += appSeconds() - PresentStart;
+		if( !PeriodStart )
+		{
+			PeriodStart = Now;
+			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSDrawCalls = 0;
+			GIOSGpuLagCount = 0;
+		}
+		else if( Now - PeriodStart >= 5000 )
+		{
+			debugf(TEXT("iOS: %u presents, %u failed, %u with the GPU over a second behind, GL error 0x%x"),Presents,SwapFails,LateGpu,glGetError());
+			// Per frame, in ms. The game's work: the tick less its rendering and Present.
+			const DOUBLE PerFrame = Presents ? 1000.0 / Presents : 0.0;
+			const DOUBLE Game = Max(0.0,GIOSTickSec - GIOSDrawSec - GIOSPresentSec - GIOSGpuWaitSec);
+			int CacheHits = 0, CacheMisses = 0, CacheStored = 0;
+			IOSAngle_CacheCounts(&CacheHits,&CacheMisses,&CacheStored);
+			if( CacheHits || CacheMisses || CacheStored )
+				debugf(TEXT("iOS: shader cache: %i found, %i not found, %i stored"),CacheHits,CacheMisses,CacheStored);
+			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms (%u draw calls), present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
+				Game * PerFrame,GIOSDrawSec * PerFrame,Presents ? GIOSDrawCalls / Presents : 0,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
+				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,
+				GIOSPerf.Lowered ? *FString::Printf(TEXT("%i"),IOSTouch_PerfMode()) : TEXT("off"),ResolutionScale);
+			PeriodStart = Now;
+			Presents = SwapFails = LateGpu = 0;
+			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
+			GIOSDrawCalls = 0;
+			GIOSGpuLagCount = 0;
+		}
+	}
+#else
 	SDL_GL_SwapWindow(Window);
+#endif
 
 	// Waiting for the previous frame keeps the driver from queueing more, each queued frame is input lag.
 	if( FrameFence )
 	{
+#ifdef SDL_PLATFORM_IOS
+		const DOUBLE WaitStart = appSeconds();
+#endif
 		glClientWaitSync(FrameFence,GL_SYNC_FLUSH_COMMANDS_BIT,100000000);
 		glDeleteSync(FrameFence);
 		FrameFence = NULL;
+#ifdef SDL_PLATFORM_IOS
+		GIOSGpuWaitSec += appSeconds() - WaitStart;
+#endif
 	}
 #ifndef __EMSCRIPTEN__
 	// WebGL caps the wait at MAX_CLIENT_WAIT_TIMEOUT_WEBGL, usually 0, and the browser only presents once the frame returns.
-	if( ReduceMouseLag )
+	UBOOL WaitNext = ReduceMouseLag;
+#ifdef SDL_PLATFORM_IOS
+	// PERF: the CPU starts the next frame while the GPU draws this one (a frame more of input lag).
+	if( IOSTouch_PerfMode() )
+		WaitNext = 0;
+#endif
+	if( WaitNext )
 		FrameFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+#endif
+#ifdef SDL_PLATFORM_IOS
+	IOS_PERF_RESTORE();
 #endif
 
 	unguard;

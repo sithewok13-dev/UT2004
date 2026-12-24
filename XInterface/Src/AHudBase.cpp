@@ -10,15 +10,42 @@ IMPLEMENT_CLASS(AHudBase);
 // Widgets are laid out for 4:3. On a wider view the ones near a side stay at that screen edge
 // and the rest move into a centered 4:3 area, so nothing stretches or spreads out.
 // Uses the clip region because UnCanvas.cpp narrows it for some retail HUD parts.
+#if __IOS__
+// On a phone the widgets (health, ammo, the clock, the scores) are laid out in the screen less its
+// rounded corners, the island and the touch overlay's top row (SDLTouchIOS.cpp, as fractions
+// x0, y0, x1, y1). Only the widgets: what a HUD draws over the whole screen (the Redeemer's
+// scope, a sniper's zoom, damage flashes) keeps the whole screen.
+extern "C" void IOSGameHudFrame( float Frame[4] );
+#endif
+
 static FLOAT WidgetScreenX( UCanvas* Canvas, FLOAT PosX, FLOAT HudCanvasScale )
 {
-	FLOAT Width = Min<FLOAT>( Canvas->ClipX, Canvas->ClipY * 4.f / 3.f );
+	FLOAT ClipX = Canvas->ClipX, Left = 0.f;
+#if __IOS__
+	float Frame[4];
+	IOSGameHudFrame( Frame );
+	Left = Frame[0] * Canvas->ClipX;
+	ClipX = (Frame[2] - Frame[0]) * Canvas->ClipX;
+#endif
+	FLOAT Width = Min<FLOAT>( ClipX, Canvas->ClipY * 4.f / 3.f );
 	FLOAT Pos = PosX * HudCanvasScale + (1.0f - HudCanvasScale) * 0.5f;
 	if( Pos < 0.1f )
-		return Pos * Width;
+		return Left + Pos * Width;
 	if( Pos > 0.9f )
-		return Canvas->ClipX - (1.0f - Pos) * Width;
-	return (Canvas->ClipX - Width) * 0.5f + Pos * Width;
+		return Left + ClipX - (1.0f - Pos) * Width;
+	return Left + (ClipX - Width) * 0.5f + Pos * Width;
+}
+
+static FLOAT WidgetScreenY( UCanvas* Canvas, FLOAT PosY, FLOAT HudCanvasScale )
+{
+	FLOAT SizeY = Canvas->SizeY, Top = 0.f;
+#if __IOS__
+	float Frame[4];
+	IOSGameHudFrame( Frame );
+	Top = Frame[1] * Canvas->SizeY;
+	SizeY = (Frame[3] - Frame[1]) * Canvas->SizeY;
+#endif
+	return Top + (PosY * HudCanvasScale * SizeY) + (((1.0f - HudCanvasScale) * 0.5f) * SizeY);
 }
 
 void AHudBase::execDrawSpriteWidget( FFrame& Stack, RESULT_DECL )
@@ -66,7 +93,7 @@ void AHudBase::DrawSpriteWidget( UCanvas* Canvas, FSpriteWidget* Widget )
     ScreenOffsetY = Widget->OffsetY * TotalScaleY;
 
     ScreenX = WidgetScreenX( Canvas, Widget->PosX, HudCanvasScale );
-    ScreenY = (Widget->PosY * HudCanvasScale * Canvas->SizeY) + (((1.0f - HudCanvasScale) * 0.5f) * Canvas->SizeY);
+    ScreenY = WidgetScreenY( Canvas, Widget->PosY, HudCanvasScale );
 
     ScreenX += ScreenOffsetX;
     ScreenY += ScreenOffsetY;
@@ -286,7 +313,7 @@ void AHudBase::DrawNumericWidget( UCanvas* Canvas, FNumericWidget* Widget, FDigi
     ScreenOffsetY = Widget->OffsetY * TotalScaleY;
 
     ScreenX = WidgetScreenX( Canvas, Widget->PosX, HudCanvasScale );
-    ScreenY = (Widget->PosY * HudCanvasScale * Canvas->SizeY) + (((1.0f - HudCanvasScale) * 0.5f) * Canvas->SizeY);
+    ScreenY = WidgetScreenY( Canvas, Widget->PosY, HudCanvasScale );
 
     ScreenX += ScreenOffsetX;
     ScreenY += ScreenOffsetY;

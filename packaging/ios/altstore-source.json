@@ -1,0 +1,65 @@
+{
+  "name": "UT2004 for iOS (unofficial)",
+  "identifier": "io.github.sithewok13-dev.ut2004-ios",
+  "subtitle": "Unreal Tournament 2004 on iPhone and iPad",
+  "description": "An unofficial fan port of Unreal Tournament 2004 to iPhone and iPad, with touch controls, built on K-Adam's UT2004 Modernized (https://github.com/K-Adam/UT2004). The game files are free: the app downloads them on its first start.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+  "iconURL": "https://raw.githubusercontent.com/sithewok13-dev/UT2004/claude/adoring-davinci-ieg32j/Android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+  "website": "https://sithewok13-dev.github.io/ut2004/",
+  "tintColor": "#c0392b",
+  "apps": [
+    {
+      "name": "UT2004",
+      "bundleIdentifier": "org.ut2004.game",
+      "developerName": "sithewok13-dev",
+      "subtitle": "Unreal Tournament 2004, with touch controls",
+      "localizedDescription": "Unreal Tournament 2004 on iPhone and iPad, running natively (no emulator): UT2004's own engine, rebuilt for iPhone, drawing through Metal.\n\n- 60 frames a second, or 120 on a ProMotion screen\n- Touch controls made for the game, gyro aiming, game controllers\n- A weapon wheel, TAUNT and VOICE wheels\n- A photo camera: photos, bursts, group selfies with the bots, Action Freeze\n- A cheat menu of UT2004's own cheats (offline matches)\n- LAN and internet play with the same servers as the PC game\n\nThe game files are free, with Epic's permission: on its first start the app downloads them for you (ten maps, about 1 GB, or the whole game from the Internet Archive), or uses a UT2004 folder you copied in. No game content is in the app.\n\nBuilt on K-Adam's UT2004 Modernized (https://github.com/K-Adam/UT2004). UT2004's original code and content belong to Epic Games. Unofficial: not affiliated with or endorsed by Epic Games. K-Adam's ownership and takedown note: https://github.com/K-Adam/UT2004#ownership\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+      "iconURL": "https://raw.githubusercontent.com/sithewok13-dev/UT2004/claude/adoring-davinci-ieg32j/Android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+      "tintColor": "#c0392b",
+      "category": "games",
+      "screenshots": [
+        {
+          "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/selfie-face3.jpg"
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/selfie-torlan.jpg"
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/torlan-goliath.jpg"
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/deck17-fight-hud.jpg"
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/face3-action-freeze.jpg"
+        }
+      ],
+      "versions": [
+        {
+          "version": "3369",
+          "buildVersion": "219",
+          "marketingVersion": "build 1",
+          "date": "2026-12-24T04:07:08Z",
+          "localizedDescription": "Build 1 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+          "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
+          "size": 29534214,
+          "sha256": "645c14445785edfc42b0f876d030ad5e118e34c7ef85ad1dee4516c246a11532",
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "Voice chat with the other players in a game.",
+          "NSLocalNetworkUsageDescription": "Finds and joins games on your local network.",
+          "NSPhotoLibraryAddUsageDescription": "Saves the photos you take with CAMERA."
+        }
+      },
+      "version": "3369",
+      "versionDate": "2026-12-24T04:07:08Z",
+      "versionDescription": "Build 1 · 2026-12-24: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing",
+      "downloadURL": "https://github.com/sithewok13-dev/UT2004/releases/download/ios-latest/UT2004.ipa",
+      "size": 29534214
+    }
+  ],
+  "news": []
+}

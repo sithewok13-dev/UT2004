@@ -2369,6 +2369,12 @@ void UGUIFont::execGetFont(FFrame& Stack, RESULT_DECL )
 			Index = 4;
 
 		ScaleFactor = GUIScale( Controller );
+#if __IOS__
+		// The fixed size fonts (the server browser's 8 point list) are the smallest; on a phone
+		// they grow half again on top of the others.
+		if( bFixedSize && ScaleFactor > 1.f )
+			ScaleFactor *= 1.5f;
+#endif
 	}
 
 	Index = Min<INT>(Index,FontArrayNames.Num()-1);

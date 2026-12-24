@@ -18,6 +18,14 @@ env:
   VCPKG_COMMIT: 4702e381dbbd9b54d3f7e1eb565cd8981c1814cd
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+  # iOS draws with ANGLE (OpenGL ES 3 on Metal, iOS/touch/IOSAngle.h), built here once and cached:
+  # the first build takes a long time, later ones restore it in seconds. A new revision or new gn
+  # args: change ANGLE_REV or bump ANGLE_CACHE_VERSION. The same revision as the owner's Jedi Knight
+  # port (branch chromium/8060, from the github.com/google/angle mirror).
+  ANGLE_REV: 4b7308a36376199c095ccb0ab69b773daa8b9fbe
+  ANGLE_CACHE_VERSION: v1
+  # dyld refuses a framework whose minimum iOS is newer than the app's: matches the ios-arm64 preset.
+  ANGLE_IOS_DEPLOYMENT_TARGET: '18.0'
 
 jobs:
   tidy:
@@ -43,6 +51,7 @@ jobs:
           - { name: linux-arm64, os: ubuntu-22.04-arm, preset: linux64, build: linux64-release }
           - { name: web, os: ubuntu-24.04, preset: web, build: web-release }
           - { name: android, os: ubuntu-24.04, preset: android-arm64, build: android-arm64-release }
+          - { name: ios, os: macos-15, preset: ios-arm64, build: ios-arm64-release }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -62,6 +71,89 @@ jobs:
       - name: Ninja
         if: matrix.name == 'web' || matrix.name == 'android'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Build tools
+        # Some vcpkg ports build with autotools.
+        if: matrix.name == 'ios'
+        run: brew install ninja pkg-config autoconf automake libtool
+
+      - name: Restore ANGLE
+        if: matrix.name == 'ios'
+        id: angle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: angle-prebuilt
+          key: angle-ios-arm64-${{ env.ANGLE_REV }}-ios${{ env.ANGLE_IOS_DEPLOYMENT_TARGET }}-${{ env.ANGLE_CACHE_VERSION }}
+      - name: Free disk space for ANGLE
+        if: matrix.name == 'ios' && steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet /usr/local/lib/node_modules || true
+          df -h /
+      - name: Build ANGLE (cache miss only)
+        if: matrix.name == 'ios' && steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          set -ex
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
+          export PATH="$RUNNER_TEMP/depot_tools:$PATH"
+          mkdir -p "$RUNNER_TEMP/angle" && cd "$RUNNER_TEMP/angle"
+          git init -q
+          git fetch --depth 1 https://github.com/google/angle "$ANGLE_REV"
+          git checkout -q FETCH_HEAD
+          # An unmanaged solution rooted here (what scripts/bootstrap.py writes), for iOS, without the
+          # Dawn/WebGPU dependencies (not needed, and large).
+          cat > .gclient <<'EOF'
+          solutions = [
+            {
+              "name": ".",
+              "url": "https://chromium.googlesource.com/angle/angle.git",
+              "deps_file": "DEPS",
+              "managed": False,
+              "custom_deps": {},
+              "custom_vars": {
+                "checkout_angle_dawn_deps": False,
+              },
+            },
+          ]
+          target_os = ["ios"]
+          EOF
+          gclient sync --no-history --shallow -j8
+          df -h /
+          gn gen out/ios --args="
+            is_debug=false
+            is_component_build=false
+            symbol_level=0
+            target_os=\"ios\"
+            target_cpu=\"arm64\"
+            target_environment=\"device\"
+            ios_deployment_target=\"$ANGLE_IOS_DEPLOYMENT_TARGET\"
+            ios_enable_code_signing=false
+            angle_enable_vulkan=false
+            angle_enable_swiftshader=false
+            angle_enable_wgpu=false
+            angle_build_tests=false
+          "
+          autoninja -C out/ios libEGL libGLESv2
+          # Only what CMakeLists.txt needs: include/ and out/ios/lib{EGL,GLESv2}.framework
+          DEST="$GITHUB_WORKSPACE/angle-prebuilt"
+          mkdir -p "$DEST/out/ios"
+          cp -R include "$DEST/include"
+          cp -R out/ios/libEGL.framework out/ios/libGLESv2.framework "$DEST/out/ios/"
+          ls -la "$DEST/out/ios"/*.framework
+      - name: Save ANGLE
+        # At once, so a later failure doesn't throw the slow build away.
+        if: matrix.name == 'ios' && steps.angle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: angle-prebuilt
+          key: ${{ steps.angle-cache.outputs.cache-primary-key }}
+      - name: Use ANGLE
+        if: matrix.name == 'ios'
+        run: |
+          for f in libEGL libGLESv2; do
+            file "angle-prebuilt/out/ios/$f.framework/$f"
+            otool -l "angle-prebuilt/out/ios/$f.framework/$f" | grep -A4 LC_BUILD_VERSION | grep -E 'platform|minos' || true
+          done
+          echo "ANGLE_ROOT=$GITHUB_WORKSPACE/angle-prebuilt" >> "$GITHUB_ENV"
 
       - name: vcpkg cache
         if: "!startsWith(matrix.name, 'linux')"
@@ -75,7 +167,8 @@ jobs:
         run: |
           git clone https://github.com/microsoft/vcpkg
           git -C vcpkg checkout -q $VCPKG_COMMIT
-          vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          # GitHub's release downloads fail now and then (HTTP 618), a retry gets through.
+          for i in 1 2 3 4; do vcpkg/bootstrap-vcpkg.sh -disableMetrics && break; [ $i = 4 ] && exit 1; sleep $((i * 20)); done
           mkdir -p vcpkg-cache
 
       - name: emsdk
@@ -124,6 +217,22 @@ jobs:
         # Maven Central turns runners away now and then, and a second try only repeats the step that failed.
         run: cmake --build --preset ${{ matrix.build }} || { sleep 60 && cmake --build --preset ${{ matrix.build }}; }
 
+      - name: Check the app draws with ANGLE
+        # The gl* calls must go to ANGLE's libGLESv2, never to Apple's OpenGL ES.
+        if: matrix.name == 'ios'
+        run: |
+          APP=$(find build/ios-arm64 -name 'UT2004.app' -type d -path '*Release*' | head -1)
+          [ -n "$APP" ] || APP=$(find build/ios-arm64 -name '*.app' -type d | grep -v ipa | head -1)
+          BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          LIBS=$(otool -L "$BIN")
+          echo "$LIBS"
+          ls "$APP/Frameworks"
+          if echo "$LIBS" | grep -q 'OpenGLES.framework'; then echo "Apple's OpenGL ES is linked"; exit 1; fi
+          echo "$LIBS" | grep -q '@rpath/libGLESv2.framework'
+          SYMS=$(nm -m "$BIN" | grep ' _glDrawElements ' || true)
+          echo "$SYMS"
+          echo "$SYMS" | grep -q 'from libGLESv2'
+
       - name: Test
         if: matrix.name == 'win64' || startsWith(matrix.name, 'linux')
         run: ctest --test-dir build/${{ matrix.preset }} -C Release -R content --output-on-failure
@@ -142,11 +251,13 @@ jobs:
               cpack --config build/linux64/CPackConfig.cmake -C Release -G TGZ -B out/pack -D CPACK_PACKAGE_FILE_NAME=$ARCHIVE ;;
             web) (cd build/web/site && zip -r ../../../out/$ARCHIVE.zip .) ;;
             android) cp build/android-arm64/UT2004.apk out/$ARCHIVE.apk ;;
+            # Unsigned, a sideloading tool signs it for the player's device.
+            ios) cp build/ios-arm64/UT2004.ipa out/$ARCHIVE.ipa ;;
           esac
           if [ -d out/pack ]; then mv out/pack/$ARCHIVE.* out/ && rm -r out/pack; fi
       - name: Check the archive for build leftovers
-        # An APK keeps its packed files under assets/ by design.
-        if: matrix.name != 'android'
+        # An APK keeps its packed files under assets/ by design, an IPA has no build folder to leak.
+        if: matrix.name != 'android' && matrix.name != 'ios'
         run: |
           # The installer packs the same folder as the zip.
           f=$(ls out/*.zip out/*.tar.gz 2>/dev/null || true)
