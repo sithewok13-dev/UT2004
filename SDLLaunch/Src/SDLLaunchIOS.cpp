@@ -564,7 +564,9 @@ static bool InstallFromDocuments(const char* Root, FInstall& I)
 }
 
 // The content is too large for the app, so the player picks on first launch where it comes from.
-static bool InstallContent(const char* Root)
+// An Autotest run (SDLDrv/Src/SDLAutoTestIOS.cpp) is unattended: no question, the game folder or
+// archive copied into Documents is taken.
+static bool InstallContent(const char* Root, bool AutoTest)
 {
     char StampPath[1024], ContentRoot[1024];
     SDL_snprintf(StampPath, sizeof(StampPath), "%s/content.stamp", Root);
@@ -574,6 +576,18 @@ static bool InstallContent(const char* Root)
     // A player who copied the folders in before the first launch.
     if (HasMaps(ContentRoot))
         return SDL_SaveFile(StampPath, "Documents", 9), true;
+    if (AutoTest)
+    {
+        FInstall I = {};
+        I.Root = ContentRoot;
+        SetupQuit = false;
+        bool Ok = InstallFromDocuments(Root, I);
+        CloseSetupScreen();
+        if (Ok && HasMaps(ContentRoot))
+            return SDL_SaveFile(StampPath, "Documents", 9), true;
+        SDL_Log("AUTOTEST FAIL no game content: %s", I.Err[0] ? I.Err : "its Maps folder holds no maps");
+        return false;
+    }
 
     enum { Quit, Reduced, Full, Files };
     static const SDL_MessageBoxButtonData Buttons[] = {
@@ -643,7 +657,18 @@ bool IOSSetup()
     size_t Len = SDL_strlen(Root);
     if (Len > 1 && Root[Len - 1] == '/')
         Root[Len - 1] = 0;
-    bool Ok = InstallBundleFiles(Root) && InstallContent(Root);
+    // Autotest: on when UT2004_AUTOTEST names a readable file (absolute, or in Documents), as SDLAutoTestIOS.cpp has it.
+    bool AutoTest = false;
+    if (const char* Script = getenv("UT2004_AUTOTEST"))
+    {
+        char Path[1024];
+        if (Script[0] == '/')
+            SDL_strlcpy(Path, Script, sizeof(Path));
+        else
+            SDL_snprintf(Path, sizeof(Path), "%s/%s", Root, Script);
+        AutoTest = Script[0] && access(Path, R_OK) == 0;
+    }
+    bool Ok = InstallBundleFiles(Root) && InstallContent(Root, AutoTest);
     CloseSetupScreen();
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     if (!Ok)

@@ -200,6 +200,7 @@ void IOSTouch_SetHudOpacityFromGame(float k);
    asked for it. */
 int IOSTouch_MaxFps(void);
 int IOSTouch_PerfMode(void); /* (UT2004) the tray's PERF level: 0 off, 1 to 3 ever lighter graphics */
+void IOSTouch_SetPerfMode(int iLevel); /* (UT2004) ...set it, 0..3, as the tray's PERF taps do (Autotest's perf) */
 /* Hide now (a level is loading, or the app is going to the background), and
    stop tilt aiming's motion updates; the next update shows it again */
 void IOSTouch_Hide(void);

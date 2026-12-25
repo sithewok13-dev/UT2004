@@ -34,6 +34,9 @@
 
 // The CAMERA's game side (SDLCameraIOS.cpp), once a frame.
 extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play );
+// Autotest (SDLAutoTestIOS.cpp), at the end of each frame's; off unless asked for.
+void IOSAutoTestFrame( USDLViewport* Viewport, UBOOL InMenu );
+extern "C" int IOSAutoTestHidesOverlay( void );
 
 // The overlay's look comes in DOOM's mouse counts, 0.17578 degrees each (IOSTouch.m's IOSTOUCH_LOOK_SCALE).
 static const FLOAT DegreesPerCount = 0.17578f;
@@ -1209,7 +1212,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	ListVoices( Mode == IOSTOUCH_GAMEPLAY ? PC : NULL, Mode == IOSTOUCH_GAMEPLAY, Voices, VoicePages );
 	IOSTouch_SetVoices( &Voices, VoicePages );
 
-	int Requests = IOSTouch_Update( Client->Window, Mode, &Hud, GIOSPresents );
+	int Requests = IOSTouch_Update( Client->Window, IOSAutoTestHidesOverlay() ? IOSTOUCH_HIDDEN : Mode, &Hud, GIOSPresents );
 	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY );
 
 	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
@@ -1373,6 +1376,9 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		WasNext = WasPrev = 0;
 		LastPick = -1;
 	}
+
+	// Autotest's line for this frame (last: a command may change the level).
+	IOSAutoTestFrame( this, InMenu );
 	unguard;
 }
 

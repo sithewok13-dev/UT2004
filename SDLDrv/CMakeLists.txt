@@ -15,6 +15,6 @@ if(IOS)
   target_include_directories(iostouch PRIVATE ${GLES3_INCLUDE_DIR})
   target_link_libraries(iostouch PRIVATE SDL3::SDL3
     PUBLIC ${GLES_TARGET} "-framework Metal" "-framework UIKit" "-framework QuartzCore" "-framework CoreMotion" "-framework AudioToolbox" "-framework AVFoundation" "-framework Photos" "-framework ImageIO")
-  target_sources(SDLDrv PRIVATE Src/SDLTouchIOS.cpp Src/SDLCameraIOS.cpp)
+  target_sources(SDLDrv PRIVATE Src/SDLTouchIOS.cpp Src/SDLCameraIOS.cpp Src/SDLAutoTestIOS.cpp)
   target_link_libraries(SDLDrv PRIVATE iostouch)
 endif()

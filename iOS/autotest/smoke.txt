@@ -1,0 +1,74 @@
+# Autotest smoke run (SDLDrv/Src/SDLAutoTestIOS.cpp): start the app with
+# SIMCTL_CHILD_UT2004_AUTOTEST=<this file's path in the app's data container>.
+# Each mark is followed by "wait 3": the host takes a screenshot when a mark comes.
+
+# The main menu (the intro is skipped in Autotest).
+wait 10
+overlay hide
+mark menu
+wait 3
+state
+
+# Deathmatch on Rankin with 4 bots.
+cmd open DM-Rankin?Game=XGame.xDeathMatch?NumBots=4
+wait 20
+cmd god
+mark ingame
+wait 3
+state
+
+# PERF, each level for a few seconds.
+perf 0
+wait 5
+state
+perf 1
+wait 5
+state
+perf 2
+wait 5
+state
+perf 3
+wait 5
+state
+perf 0
+wait 2
+
+# Selfies with the flash on, off and on AUTO (a selfie holds the game while it
+# takes its photos).
+flash on
+camera selfie
+wait 1
+mark selfie-flash-on
+wait 3
+wait 4
+flash off
+camera selfie
+wait 1
+mark selfie-flash-off
+wait 3
+wait 4
+flash auto
+camera selfie
+wait 1
+mark selfie-flash-auto
+wait 3
+wait 4
+
+# Action Freeze, then out of it.
+camera freeze
+wait 1
+mark freeze
+wait 3
+camera end
+wait 2
+state
+
+# The Deathmatch tutorial, opened as the ladder does (XGame/Classes/UT2K4LadderInfo.uc,
+# MakeURLFoMatchInfo for match DM0; without a profile, so no Name/Character/SaveGame).
+cmd open TUT-DM?Quickstart=true?TeamScreen=true?GoalScore=10?Game=xGame.xDeathmatch?Team=1?NoSaveDefPlayer?ResetDefPlayer?TimeLimit=15
+wait 15
+state
+mark tutorial
+wait 3
+
+quit
