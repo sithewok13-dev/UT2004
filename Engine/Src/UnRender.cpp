@@ -14,6 +14,10 @@ extern "C" void IOSRenderTauntIcons(UViewport* Viewport,FRenderInterface* RI);
 // The menus' render viewport while they draw (UCanvas::execDrawActorClipped places its 3D views in
 // it): left and width in pixels, width 0 when there is none.
 INT GIOSMenuX0 = 0, GIOSMenuWidth = 0;
+// The HUD's inset viewport while it draws dead or spectating (see FPlayerSceneNode::Render), width 0
+// when there is none. UCanvas::DrawActor goes back to the whole screen for its 3D render (the viewed
+// player's weapon), whose projection is made for the full-size render target, and then to this.
+INT GIOSHudX0 = 0, GIOSHudWidth = 0;
 #endif
 extern int QueueScreenShot; // sjs label hack
 //
@@ -1707,11 +1711,15 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 	// the score; HudCDeathmatch.DrawSpectatingHud) runs edge to edge, its ends under the screen's
 	// rounded corners. The HUD then draws between the menus' margins, as the menus do (the canvas
 	// keeps its size, the viewport narrows). Not while playing: the Redeemer's scope fills the screen.
+	// Nor when the viewed pawn has a special HUD of its own (a Redeemer's scope seen from someone
+	// else's view), which also fills the screen.
 	UBOOL IOSHudInset = 0;
 	{
 		APlayerController* PC = Viewport->Actor;
+		APawn* ViewedPawn = PC ? Cast<APawn>( PC->ViewTarget ) : NULL;
 		if( !GIsEditor && PC && (!PC->Pawn || PC->ViewTarget != PC->Pawn) && !(ScaleHUDX > 0.f && ScaleHUDX < 1.f)
-			&& !(Viewport->GUIController && Viewport->GUIController->bActive) )
+			&& !(Viewport->GUIController && Viewport->GUIController->bActive)
+			&& !(ViewedPawn && ViewedPawn->bSpecialHUD) )
 		{
 			FLOAT Left, Right;
 			IOSGameMenuInset( &Left, &Right );
@@ -1722,6 +1730,8 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 					Viewport->Canvas->pCanvasUtil->Flush();
 				RI->SetViewport( X0, 0, Width, Viewport->SizeY );
 				IOSHudInset = 1;
+				GIOSHudX0 = X0;
+				GIOSHudWidth = Width;
 			}
 		}
 	}
@@ -1751,6 +1761,7 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 			Viewport->Canvas->pCanvasUtil->Flush();
 		RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
 	}
+	GIOSHudX0 = GIOSHudWidth = 0;
 #endif
 
 	// Team mate names, after the HUD so they stay out of the world's post processing.

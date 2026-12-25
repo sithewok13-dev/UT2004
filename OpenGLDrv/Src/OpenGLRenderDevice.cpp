@@ -93,6 +93,10 @@ void UOpenGLRenderDevice::DetectOptions()
 	SaveConfig();
 }
 
+#ifdef SDL_PLATFORM_IOS
+static void IOSPerfForget();
+#endif
+
 UBOOL UOpenGLRenderDevice::Exec(const TCHAR* Cmd,FOutputDevice& Ar)
 {
 	if( ContextReady && ParseCommand(&Cmd,TEXT("RESETRENDEROPTIONS")) )
@@ -100,6 +104,10 @@ UBOOL UOpenGLRenderDevice::Exec(const TCHAR* Cmd,FOutputDevice& Ar)
 		// Default.ini holds the platform's defaults, the packers adjust it for phones and the web.
 		// The menu that resets has no controls for these two, so they stay.
 		UBOOL VSync = UseVSync, MouseLag = ReduceMouseLag;
+#ifdef SDL_PLATFORM_IOS
+		// Reset during a frame PERF lowered: the player's saved settings must not come back over the defaults.
+		IOSPerfForget();
+#endif
 		LoadConfig(0,NULL,TEXT("Default.ini"));
 		UseVSync		= VSync;
 		ReduceMouseLag	= MouseLag;
@@ -291,7 +299,9 @@ static DWORD GIOSGpuLagCount = 0;
 // the world is drawn at 75% of the screen's size (scaled up; the HUD stays sharp). The player's own
 // settings are put back after every frame, so nothing lowered is ever saved or shown in the menus.
 extern "C" int IOSTouch_PerfMode(void);
-// Puts the player's settings back (in Lock, before the frame's own choice, and after Present).
+// Puts the player's settings back: in Unlock, so they are back for the game's tick even when no
+// Present follows (the precache frame, a demo played without presenting), and in Lock, before the
+// frame's own choice, and after Present as backstops.
 #define IOS_PERF_RESTORE() \
 	if( GIOSPerf.Lowered ) \
 	{ \
@@ -310,6 +320,13 @@ static struct
 	UBOOL Lowered, AmbientOcclusion, ContactShadows, ScreenSpaceReflections, DepthOfField, VolumetricFog, GlobalIllumination, HeatHaze;
 	INT ResolutionScale;
 } GIOSPerf = { 0 };
+// What the last frame drew with, for the log line in Present, which comes after Unlock's restore.
+static INT GIOSPerfFrameLevel = 0, GIOSPerfFrameScale = 100;
+// RESETRENDEROPTIONS: the settings it loads replace the saved ones, which must not be put back.
+static void IOSPerfForget()
+{
+	GIOSPerf.Lowered = 0;
+}
 
 // The CAMERA (SDLCameraIOS.cpp, iOS/touch/IOSCapture.cpp): the frame as it goes to the screen.
 extern "C" void IOSCameraPresent(int Width,int Height);
@@ -696,7 +713,11 @@ FRenderInterface* UOpenGLRenderDevice::Lock(UViewport* Viewport,BYTE* HitData,IN
 		ResolutionScale = Min(ResolutionScale,PerfLevel >= 3 ? 60 : 75);
 		if( PerfLevel >= 3 )
 			AmbientOcclusion = ContactShadows = ScreenSpaceReflections = DepthOfField = VolumetricFog = GlobalIllumination = HeatHaze = 0;
+		GIOSPerfFrameLevel = PerfLevel;
 	}
+	else
+		GIOSPerfFrameLevel = 0;
+	GIOSPerfFrameScale = ResolutionScale;
 #endif
 	// Window resizes and the menu's set ini reach the device without SetRes.
 	INT Samples = Antialiasing ? Min<INT>(4,MaxSamples) : 0;
@@ -726,6 +747,7 @@ void UOpenGLRenderDevice::Unlock(FRenderInterface* RI)
 	if( GIOSLockStart > 0.0 )
 		GIOSDrawSec += appSeconds() - GIOSLockStart;
 	GIOSLockStart = 0.0;
+	IOS_PERF_RESTORE();
 #endif
 }
 
@@ -976,7 +998,7 @@ void UOpenGLRenderDevice::Present(UViewport* Viewport)
 			debugf(TEXT("iOS: per frame: game %.1f ms, drawing %.1f ms (%u draw calls), present %.1f ms, waiting on GPU %.1f ms, idle %.1f ms; GPU done %.0f ms after present; PERF %s, world %i%%"),
 				Game * PerFrame,GIOSDrawSec * PerFrame,Presents ? GIOSDrawCalls / Presents : 0,GIOSPresentSec * PerFrame,GIOSGpuWaitSec * PerFrame,GIOSIdleSec * PerFrame,
 				GIOSGpuLagCount ? GIOSGpuLagMs / GIOSGpuLagCount : 0.0,
-				GIOSPerf.Lowered ? *FString::Printf(TEXT("%i"),IOSTouch_PerfMode()) : TEXT("off"),ResolutionScale);
+				GIOSPerfFrameLevel ? *FString::Printf(TEXT("%i"),GIOSPerfFrameLevel) : TEXT("off"),GIOSPerfFrameScale);
 			PeriodStart = Now;
 			Presents = SwapFails = LateGpu = 0;
 			GIOSTickSec = GIOSIdleSec = GIOSDrawSec = GIOSPresentSec = GIOSGpuWaitSec = GIOSGpuLagMs = 0.0;
