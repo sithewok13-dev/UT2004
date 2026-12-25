@@ -1,6 +1,21 @@
-# Builds UT2004 for iPhone and iPad on every push to the iOS branch and publishes UT2004.ipa as this
-# repo's Latest release, "ios-latest" (the owner's call, Dec 2026: a normal download, as their other
-# ports), its tag moved to the built commit each time (so its "Source code" zip is that build's).
+# Builds UT2004 for iPhone and iPad and publishes UT2004.ipa. A run publishes in one of two ways:
+#
+# - A push to the iOS branch, or a manual run with "release" left empty, publishes the test build
+#   "ios-latest", its tag moved to the built commit each time (so its "Source code" zip is that
+#   build's). Until a numbered release is out it is this repo's Latest release (the owner's call,
+#   Dec 2026: a normal download, as their other ports). Once a numbered ios-v* release (one without
+#   a '-') is out, ios-latest becomes a prerelease that is never marked Latest and says it may not
+#   have been tried yet, so the Latest release, and the SideStore / AltStore source, stay on the
+#   numbered release (house style 4.1).
+# - A manual run of the iOS branch with "release" set to a tag such as ios-v0.1 publishes the
+#   numbered release with that tag, created at the commit being built, with
+#   packaging/ios/RELEASE_NOTES_<tag>.md as its text. It leaves ios-latest alone. A '-' after
+#   "ios-v" (ios-v0.2-beta1) makes a prerelease; without one the release is marked Latest. Running
+#   again for the same tag on the same commit updates the release. GraphQL is blocked here, so start
+#   it through REST:
+#     gh api -X POST repos/<owner>/<repo>/actions/workflows/ios.yml/dispatches \
+#       -f ref=claude/adoring-davinci-ieg32j -f 'inputs[release]=ios-v0.1'
+#
 # The build is the same as the ios entry of ci.yml and of sithewok13-dev/ut2004-builder's build.yml
 # (which players can still use to build their own copy).
 #
@@ -19,17 +34,31 @@ on:
     paths-ignore:
       - 'packaging/ios/altstore-source.json'
   workflow_dispatch:
+    inputs:
+      release:
+        description: >-
+          Publish this build as the numbered release with this tag (for example ios-v0.1), created
+          at the commit being built. Leave empty to update ios-latest.
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
-# One at a time, never cancelled half way through publishing; a newer push waits.
+# One at a time, never cancelled half way through publishing; a newer push waits. A release run
+# has its own group: GitHub keeps only one waiting run per group, so a push while a release run
+# waits would otherwise cancel the release. Both kinds commit the SideStore / AltStore source, and
+# that step retries when the other got there first.
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.release || 'latest' }}
   cancel-in-progress: false
 
 env:
   IOS_BRANCH: claude/adoring-davinci-ieg32j
+  # Empty for a push or a manual run that updates ios-latest. Checked before it is used.
+  RELEASE_TAG: ${{ inputs.release }}
+  RELEASE_NOTES: packaging/ios/RELEASE_NOTES_${{ inputs.release }}.md
+  RELEASE_TITLE: UT2004 for iOS
   # The same values as ci.yml.
   VCPKG_COMMIT: 4702e381dbbd9b54d3f7e1eb565cd8981c1814cd
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
@@ -53,6 +82,27 @@ jobs:
           submodules: true
           # The app's build number counts the commits.
           fetch-depth: 0
+
+      - name: Check the release tag and its notes
+        # Before the long build: a release run with a bad tag or no notes for it stops here.
+        if: env.RELEASE_TAG != ''
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/$IOS_BRANCH" ] ||
+            { echo "::error::Run a release on branch $IOS_BRANCH, not $GITHUB_REF"; exit 1; }
+          echo "$RELEASE_TAG" | grep -Eqx 'ios-v[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?' ||
+            { echo "::error::Release tag $RELEASE_TAG doesn't look like ios-v0.1 or ios-v0.2-beta1"; exit 1; }
+          git check-ref-format "refs/tags/$RELEASE_TAG" ||
+            { echo "::error::$RELEASE_TAG isn't a valid tag name"; exit 1; }
+          # A tag that exists already must be on the commit being built (a re-run updates the
+          # release); a release never moves to another commit.
+          AT=$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | awk '{ print $1 }' | tail -1)
+          if [ -n "$AT" ] && [ "$AT" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $RELEASE_TAG is already on $AT, not on $GITHUB_SHA"; exit 1
+          fi
+          [ -f "$RELEASE_NOTES" ] || { echo "::error::No release notes $RELEASE_NOTES"; exit 1; }
+          grep -qxF "### What's in ${RELEASE_TAG}" "$RELEASE_NOTES" ||
+            { echo "::error::$RELEASE_NOTES has no line \"### What's in ${RELEASE_TAG}\""; exit 1; }
+          echo "Publishing $RELEASE_TAG from $GITHUB_SHA with $RELEASE_NOTES"
 
       - name: Check the source has the iPhone port
         run: |
@@ -178,14 +228,24 @@ jobs:
           echo "$SYMS" | grep -q 'from libGLESv2'
 
       - name: Stamp the build and check it holds no game content
-        # The build stamp under the open MENU tray ("build 3 · Dec 16") reads these two keys.
+        # The build stamp under the open MENU tray ("build 3 · Dec 16") reads SWBuildNumber and
+        # SWBuildDate. The app shows SWBuildNumber after "build ", so a release run puts the version
+        # in it too ("build 7 · v0.1 · Dec 26"), and a player can say which release they're on.
+        # SWReleaseTag holds the tag on its own, for checking the download. CFBundleShortVersionString
+        # stays 3369 (UT2004's own version), so SideStore and AltStore compare builds as before.
         run: |
           [ -f build/ios-arm64/UT2004.ipa ] || { echo "::error::The build made no UT2004.ipa"; exit 1; }
           rm -rf ipa && mkdir ipa && cd ipa
           unzip -q ../build/ios-arm64/UT2004.ipa
           day=$(date -u +%F); echo "SW_BUILD_DATE=$day" >> "$GITHUB_ENV"
-          /usr/libexec/PlistBuddy -c "Add :SWBuildNumber string $GITHUB_RUN_NUMBER" -c "Add :SWBuildDate string $day" \
-            Payload/UT2004.app/Info.plist
+          if [ -n "$RELEASE_TAG" ]; then
+            /usr/libexec/PlistBuddy -c "Add :SWBuildNumber string $GITHUB_RUN_NUMBER · ${RELEASE_TAG#ios-}" \
+              -c "Add :SWBuildDate string $day" -c "Add :SWReleaseTag string $RELEASE_TAG" \
+              Payload/UT2004.app/Info.plist
+          else
+            /usr/libexec/PlistBuddy -c "Add :SWBuildNumber string $GITHUB_RUN_NUMBER" -c "Add :SWBuildDate string $day" \
+              Payload/UT2004.app/Info.plist
+          fi
           # Only the port's own System and script files may be in the app, never the game's content.
           if find Payload -type d \( -name Maps -o -name Textures -o -name Sounds -o -name Music -o -name StaticMeshes -o -name Animations \) | grep .; then
             echo "::error::Game content found in the app"; exit 1
@@ -210,24 +270,48 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Find out whether a numbered release is out
+        id: numbered
+        if: github.ref_name == env.IOS_BRANCH && env.RELEASE_TAG == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A numbered ios-v* release that isn't a prerelease: once one is out, it stays Latest and
+          # ios-latest becomes a test build (house style 4.1).
+          N=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("ios-v")))] | length')
+          if [ "$N" -gt 0 ]; then echo "out=true" >> "$GITHUB_OUTPUT"; else echo "out=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Numbered releases out: $N"
+
       - name: Publish to "ios-latest" release
-        if: github.ref_name == env.IOS_BRANCH
+        if: github.ref_name == env.IOS_BRANCH && env.RELEASE_TAG == ''
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ github.run_number }}
+          NUMBERED: ${{ steps.numbered.outputs.out }}
         run: |
           R=https://github.com/$GITHUB_REPOSITORY
-          printf '%s\n' "Build $BUILD · $SW_BUILD_DATE" \
-            "The newest build of Unreal Tournament 2004 for iPhone and iPad (unofficial), rebuilt on every push to the iOS branch (commit $GITHUB_SHA). Guide: https://github.com/sithewok13-dev/ut2004-builder#installing" \
-            "" \
-            "**Install:** download UT2004.ipa below and sideload it (it's unsigned: Feather, SideStore, AltStore or Sideloadly sign it for your device), or add the SideStore / AltStore source https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$IOS_BRANCH/packaging/ios/altstore-source.json. iOS 18 or newer. On its first start the app downloads the free game files for you (ten maps, about 1 GB, or the whole game from the Internet Archive), or uses a UT2004 folder you copied in." \
-            "" \
-            "**No game content is included:** no maps, textures, sounds or music. The app holds the engine and the game's compiled UnrealScript code, as K-Adam's own releases do." \
-            "" \
-            "**Found a bug?** Please report it at https://github.com/sithewok13-dev/ut2004-builder/issues, not to K-Adam's project. Say what you were doing and which build you have (hold MENU: it's under the tray). UT2004.log, in Files > On My iPhone > UT2004 > System, helps too." \
-            "" \
-            "**Thank you** to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the Internet Archive for the free game download, and to Epic Games and Digital Extremes for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership) (contact@ut2004.dev)." \
-            > "$RUNNER_TEMP/latest.md"
+          if [ "$NUMBERED" = true ]; then
+            # A test build next to the numbered release: a prerelease, never Latest.
+            FLAGS="--prerelease --latest=false"
+            TEST="**Test build:** it may not have been tried yet. The numbered release, with its full notes: $R/releases/latest"
+          else
+            FLAGS="--prerelease=false --latest"
+            TEST=""
+          fi
+          {
+            [ -z "$TEST" ] || printf '%s\n' "$TEST" ""
+            printf '%s\n' "Build $BUILD · $SW_BUILD_DATE" \
+              "The newest build of Unreal Tournament 2004 for iPhone and iPad (unofficial), rebuilt on every push to the iOS branch (commit $GITHUB_SHA). Guide: https://github.com/sithewok13-dev/ut2004-builder#installing" \
+              "" \
+              "**Install:** download UT2004.ipa below and sideload it (it's unsigned: Feather, SideStore, AltStore or Sideloadly sign it for your device), or add the SideStore / AltStore source https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$IOS_BRANCH/packaging/ios/altstore-source.json. iOS 18 or newer. On its first start the app downloads the free game files for you (ten maps, about 1 GB, or the whole game from the Internet Archive), or uses a UT2004 folder you copied in." \
+              "" \
+              "**No game content is included:** no maps, textures, sounds or music. The app holds the engine and the game's compiled UnrealScript code, as K-Adam's own releases do." \
+              "" \
+              "**Found a bug?** Please report it at https://github.com/sithewok13-dev/ut2004-builder/issues, not to K-Adam's project. Say what you were doing and which build you have (hold MENU: it's under the tray). UT2004.log, in Files > On My iPhone > UT2004 > System, helps too." \
+              "" \
+              "**Thank you** to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the Internet Archive for the free game download, and to Epic Games and Digital Extremes for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership) (contact@ut2004.dev)."
+          } > "$RUNNER_TEMP/latest.md"
           if gh release view ios-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # The tag moves to this build's commit, so the release's "Source code" downloads are this
             # build's code (a release's tag that exists already stays where it is otherwise)
@@ -236,11 +320,11 @@ jobs:
               gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
                 -f ref=refs/tags/ios-latest -f sha="$GITHUB_SHA" --silent
             gh release edit ios-latest --repo "$GITHUB_REPOSITORY" --title "iOS latest build" \
-              --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/latest.md" --prerelease=false --latest
+              --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/latest.md" $FLAGS
             gh release upload ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "iOS latest build" --notes-file "$RUNNER_TEMP/latest.md" --latest
+              --title "iOS latest build" --notes-file "$RUNNER_TEMP/latest.md" $FLAGS
           fi
           {
             echo "## Published"
@@ -249,18 +333,72 @@ jobs:
             echo '```'; cat kinds.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The same runs: the SideStore / AltStore source gets this build at the top, downloading from
-      # ios-latest (size, SHA-256, date), committed to the branch with GITHUB_TOKEN ([skip ci]; such a
-      # push starts no run anyway). continue-on-error: the release itself is already out.
-      - name: Add this build to the SideStore / AltStore source
-        if: github.ref_name == env.IOS_BRANCH
-        continue-on-error: true
+      - name: Publish the numbered release
+        if: github.ref_name == env.IOS_BRANCH && env.RELEASE_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          trap 'echo "::warning::The SideStore / AltStore source was not updated for build ${BUILD}."' ERR
+          R=https://github.com/$GITHUB_REPOSITORY
+          VERSION=${RELEASE_TAG#ios-}
+          # A '-' in the version (v0.2-beta1) makes a prerelease that isn't marked Latest.
+          case "$VERSION" in
+            *-*) FLAGS="--prerelease --latest=false" ;;
+            *) FLAGS="--prerelease=false --latest" ;;
+          esac
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run for the same tag: the tag must still be on this commit (checked before the
+            # build too, in case it was made in between).
+            AT=$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | awk '{ print $1 }' | tail -1)
+            if [ "$AT" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $RELEASE_TAG is on ${AT:-no commit}, not on $GITHUB_SHA"; exit 1
+            fi
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE $VERSION" \
+              --notes-file "$RELEASE_NOTES" $FLAGS
+            gh release upload "$RELEASE_TAG" UT2004.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" UT2004.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE $VERSION" --notes-file "$RELEASE_NOTES" $FLAGS
+          fi
+          {
+            echo "## Published"
+            echo "- **$RELEASE_TAG:** $R/releases/tag/$RELEASE_TAG (build $BUILD, commit $GITHUB_SHA)"
+            echo "- **What the app holds, by file kind:**"
+            echo '```'; cat kinds.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The same runs: the SideStore / AltStore source gets this build at the top (size, SHA-256,
+      # date), committed to the branch with GITHUB_TOKEN ([skip ci]; such a push starts no run
+      # anyway). The source follows the Latest release:
+      # - a release run adds its numbered release (with a summary of its "What's in" list) and
+      #   drops the ios-latest entry; a prerelease (a '-' in its tag) is not added;
+      # - a push adds its ios-latest build only while no numbered release is out.
+      # The release is out already when this step runs. If the step fails, the run fails, so a stale
+      # source shows: the ios-latest entry would keep the previous build's size and SHA-256 under a
+      # download link that now serves the new file, and SideStore or AltStore may refuse it.
+      - name: Add this build to the SideStore / AltStore source
+        if: github.ref_name == env.IOS_BRANCH
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+          NUMBERED: ${{ steps.numbered.outputs.out }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_TAG" ]; then
+            NAME=$RELEASE_TAG
+            case "$RELEASE_TAG" in
+              *-*) echo "$RELEASE_TAG is a prerelease: the SideStore / AltStore source stays as it is"; exit 0 ;;
+            esac
+          else
+            NAME="build ${BUILD}"
+            if [ "$NUMBERED" = true ]; then
+              echo "A numbered release is out: the SideStore / AltStore source stays on it, not on ios-latest"
+              exit 0
+            fi
+          fi
+          trap 'echo "::error::The SideStore / AltStore source was not updated for ${NAME}: its top entry may not match the file it links to."
+                echo "- **SideStore / AltStore source:** not updated for ${NAME}. Re-run this job, or the next build fixes it." >> "$GITHUB_STEP_SUMMARY"' ERR
           SRC="$RUNNER_TEMP/altstore-source"
           rm -rf "$SRC"
           git clone --quiet --depth 1 --branch "$IOS_BRANCH" \
@@ -269,20 +407,26 @@ jobs:
           git -C "$SRC" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           DESC=$(printf 'Build %s · %s: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing' "$BUILD" "$SW_BUILD_DATE")
           for attempt in 1 2 3; do
-            python3 -I packaging/ios/update_altstore_source.py \
-              --source "$SRC/packaging/ios/altstore-source.json" \
-              --tag ios-latest --build "$BUILD" --description "$DESC" --ipa UT2004.ipa
+            if [ -n "$RELEASE_TAG" ]; then
+              python3 -I packaging/ios/update_altstore_source.py \
+                --source "$SRC/packaging/ios/altstore-source.json" \
+                --tag "$RELEASE_TAG" --notes "$RELEASE_NOTES" --ipa UT2004.ipa
+            else
+              python3 -I packaging/ios/update_altstore_source.py \
+                --source "$SRC/packaging/ios/altstore-source.json" \
+                --tag ios-latest --build "$BUILD" --description "$DESC" --ipa UT2004.ipa
+            fi
             if git -C "$SRC" diff --quiet; then
-              echo "The source already has build ${BUILD}"
+              echo "The source already has ${NAME}"
               break
             fi
-            git -C "$SRC" commit --quiet -am "iOS: build ${BUILD} in the SideStore / AltStore source [skip ci]"
+            git -C "$SRC" commit --quiet -am "iOS: ${NAME} in the SideStore / AltStore source [skip ci]"
             if git -C "$SRC" push --quiet origin "HEAD:${IOS_BRANCH}"; then
-              echo "Added build ${BUILD} to the source"
+              echo "Added ${NAME} to the source"
               break
             fi
             if [ "$attempt" = 3 ]; then
-              false # gives up (the warning above)
+              false # gives up (the error above)
             fi
             git -C "$SRC" fetch --quiet --depth 1 origin "$IOS_BRANCH"
             git -C "$SRC" reset --quiet --hard FETCH_HEAD

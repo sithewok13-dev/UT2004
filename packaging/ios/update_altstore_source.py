@@ -7,8 +7,8 @@ with the .ipa it just built and uploaded:
 
     python3 packaging/ios/update_altstore_source.py \
         --source packaging/ios/altstore-source.json \
-        --tag ios-v0.1 --notes docs/ios/RELEASE_NOTES.md \
-        --ipa Wolf3D-ios.ipa
+        --tag ios-v0.1 --notes packaging/ios/RELEASE_NOTES_ios-v0.1.md \
+        --ipa UT2004.ipa
 
 For each .ipa it reads the bundle id, version, build number and minimum iOS
 version from the app's own Info.plist, finds the app in the source by its
@@ -26,14 +26,17 @@ every push, so its file stops matching the entry) is dropped once a
 numbered release is added. Standard library only. Exits non-zero, leaving the file as it
 was, if anything doesn't add up.
 
-Every push that publishes ios-latest makes it the Latest release (the
-owner's call, Dec 2026: every new build goes to everyone), and its run calls
-this with --tag ios-latest and --description instead of --notes:
+Until a numbered release is out, every push that publishes ios-latest makes
+it the Latest release (the owner's call, Dec 2026: every new build goes to
+everyone), and its run calls this with --tag ios-latest and --description
+instead of --notes. Once a numbered release is out, the source stays on it:
+the workflow no longer calls this for ios-latest builds, which are then
+prereleases, so its Latest release and the source agree.
 
     python3 packaging/ios/update_altstore_source.py \
         --source packaging/ios/altstore-source.json \
         --tag ios-latest --description "Build 30 · 2026-12-20 ..." \
-        --ipa Wolf3D-ios.ipa
+        --ipa UT2004.ipa
 
 That puts the build at the top (marketingVersion "build <n>": the
 app's build number, or --build if given, so it matches the release's

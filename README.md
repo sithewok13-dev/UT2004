@@ -5,7 +5,7 @@ An unofficial, non-commercial port of Unreal Tournament 2004 (build 3369) to mod
 ## What it is
 
 - Windows (x86, x64), Linux (x86, x64, arm64), Android (arm64), iOS and iPadOS (arm64) and the web (WebAssembly).
-- SDL3 for windows and input, OpenGL ES 3 for rendering (ANGLE on Windows, WebGL 2 on the web, Apple's OpenGL ES on iOS), OpenAL for sound, Bullet behind the Karma physics API.
+- SDL3 for windows and input, OpenGL ES 3 for rendering (ANGLE on Windows, WebGL 2 on the web, ANGLE on Metal on iOS), OpenAL for sound, Bullet behind the Karma physics API.
 - Network compatible with retail build 3369. WebRTC transport next to UDP, so browsers can join and host.
 - No editor. The command line tools of `ucc` are kept.
 
@@ -21,7 +21,7 @@ The [releases](https://github.com/K-Adam/UT2004/releases) carry a build for each
 | `UT2004-<version>-win64.zip` | The same without an installer. Unpack it and start `System/UT2004.exe`. |
 | `UT2004-<version>-linux64.tar.gz`, `-linux-arm64.tar.gz` | Linux x64 and arm64, built on Ubuntu 22.04. Unpack it and run `./install.sh` (or `sudo ./install.sh --system` for everyone), then start `ut2004`. The installed folder has an `uninstall.sh`. SDL 3 is included, the other libraries come from your distribution: OpenAL, Vorbis, Bullet, squish, OpenGL ES, speexdsp, OpenSSL and curl. |
 | `UT2004-<version>-android.apk` | Android 9 or newer on arm64. |
-| `UT2004-<version>-ios.ipa` | iOS and iPadOS 15 or newer. Unsigned: install it with a sideloading tool such as AltStore or Sideloadly, which signs it with your Apple ID. |
+| `UT2004-<version>-ios.ipa` | iOS and iPadOS 18 or newer. Unsigned: install it with a sideloading tool such as AltStore or Sideloadly, which signs it with your Apple ID. |
 | `UT2004-<version>-web.zip` | The files of the web page. Only the page at `ut2004.dev` gets the hosted content: on another domain the browser blocks the downloads from `assets.ut2004.dev`, and on localhost the page looks for a local content link instead. In both cases it offers to import a zip of a retail install. Only pages on the origins the web master allows get the server list and can host or join games through it. |
 
 On the first start the game asks for its content. It can download the full game from the [Internet Archive](https://archive.org/details/ut2004-3369) (3.8 GB, about 13 GB of free space while it unpacks), or use the folder of a UT2004 install in place. The Android and iOS apps also offer a set of ten maps (1 GB). Android takes an archive or folder on the device. On iOS, copy a UT2004 folder or a `.zip`, `.tar` or `.tar.xz` archive of it into *On My iPhone > UT2004* with the Files app (or Finder on a computer) and pick *Use files I copied in*.
