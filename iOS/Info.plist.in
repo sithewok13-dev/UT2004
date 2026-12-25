@@ -22,7 +22,7 @@
 	<string>@UT_IOS_BUILD_NUMBER@</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
-		<string>iPhoneOS</string>
+		<string>@UT_IOS_PLATFORM@</string>
 	</array>
 	<key>CFBundleIcons</key>
 	<dict>
