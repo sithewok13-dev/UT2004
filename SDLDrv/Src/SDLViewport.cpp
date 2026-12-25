@@ -898,6 +898,39 @@ void USDLViewport::SetMouseCapture( UBOOL Capture, UBOOL Clip, UBOOL OnlyFocus )
 	unguard;
 }
 
+#if __IOS__
+// Whether a right-click on the menu's control under the pointer would do something: the
+// GUIController's ActiveControl or one of its owners (MenuOwner) has a ContextMenu or an OnRightClick
+// delegate, as the controller looks for them (the Onslaught map's start core is picked by
+// OnRightClick alone, with no ContextMenu). Not while the control takes the mouse when pressed (bCaptureMouse: sliders, scroll
+// bars and buttons), whose drag a long press would end. XInterface's script classes, read by name.
+static UBOOL IOSOverContextMenu( UObject* Controller )
+{
+	UObjectProperty* Active = Controller ? FindField<UObjectProperty>( Controller->GetClass(), TEXT("ActiveControl") ) : NULL;
+	UObject* Control = Active ? *(UObject**)((BYTE*)Controller + Active->Offset) : NULL;
+	if( !Control )
+		return 0;
+	UBoolProperty* Capture = FindField<UBoolProperty>( Control->GetClass(), TEXT("bCaptureMouse") );
+	if( Capture && (*(BITFIELD*)((BYTE*)Control + Capture->Offset) & Capture->BitMask) )
+		return 0;
+	for( INT Depth = 0; Control && Depth < 32; Depth++ )
+	{
+		UObjectProperty* Menu = FindField<UObjectProperty>( Control->GetClass(), TEXT("ContextMenu") );
+		if( Menu && *(UObject**)((BYTE*)Control + Menu->Offset) )
+			return 1;
+		UDelegateProperty* RightClick = FindField<UDelegateProperty>( Control->GetClass(), TEXT("__OnRightClick__Delegate") );
+		if( RightClick )
+		{
+			UObject* Target = ((FScriptDelegate*)((BYTE*)Control + RightClick->Offset))->Object;
+			if( Target && !Target->IsPendingKill() )
+				return 1;
+		}
+		UObjectProperty* Owner = FindField<UObjectProperty>( Control->GetClass(), TEXT("MenuOwner") );
+		Control = Owner ? *(UObject**)((BYTE*)Control + Owner->Offset) : NULL;
+	}
+	return 0;
+}
+#endif
 
 //
 // Update input for this viewport.
@@ -938,9 +971,11 @@ void USDLViewport::UpdateTap()
 	}
 #if __IOS__
 	// A finger held still in a menu right-clicks: the menus' right-click menus, such as the
-	// server list's (Open IP, Add to Favorites). Not over something to drag (the bot page's characters).
+	// server list's (Open IP, Add to Favorites). Not over something to drag (the bot page's characters),
+	// and only where a right-click menu would open: a finger held on a slider or a scroll bar before
+	// dragging it would otherwise lose the drag and send a stray right-click.
 	if( TapLong == 1 && TapState == TAP_None && appSeconds() - TapDownTime >= 0.8
-		&& GUIController && GUIController->bActive && !OverDropSource() )
+		&& GUIController && GUIController->bActive && !OverDropSource() && IOSOverContextMenu( GUIController ) )
 	{
 		CauseInputEvent( IK_LeftMouse, IST_Release );
 		CauseInputEvent( IK_RightMouse, IST_Press );

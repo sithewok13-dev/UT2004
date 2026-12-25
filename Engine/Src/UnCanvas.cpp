@@ -849,10 +849,24 @@ void UCanvas::DrawActor( AActor* Actor, UBOOL WireFrame, UBOOL ClearZ, FLOAT Dis
 	OldRendMap = Viewport->Actor->RendMap;
 	if( WireFrame )
 		Viewport->Actor->RendMap = REN_Wire;
+#if __IOS__
+	// The HUD draws dead or spectating in a narrowed viewport (UnRender.cpp), but this 3D view (the
+	// viewed player's weapon, a vehicle's overlay) is projected for the whole render target: draw it
+	// on the whole screen so it keeps its proportions, then go back to the HUD's viewport. The Z clear
+	// goes on the whole screen too, as the 3D view it is for covers it.
+	extern INT GIOSHudX0, GIOSHudWidth;
+	const UBOOL bIOSHudInset = (Actor || ClearZ) && GIOSHudWidth > 0;
+	if( bIOSHudInset )
+		Viewport->RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
+#endif
 	if( ClearZ )
 		Viewport->RI->Clear(0,FColor(0,0,0),1,1.0f,0);
     if (Actor) //amb
 	    FActorSceneNode(Viewport,&Viewport->RenderTarget,Actor,CameraActor,CameraLocation,CameraRotation,DisplayFOV).Render(Viewport->RI);
+#if __IOS__
+	if( bIOSHudInset )
+		Viewport->RI->SetViewport( GIOSHudX0, 0, GIOSHudWidth, Viewport->SizeY );
+#endif
 	Viewport->Actor->RendMap = OldRendMap;
 
     unguard;
@@ -905,12 +919,18 @@ void UCanvas::execDrawActorClipped( FFrame& Stack, RESULT_DECL )
 		Left = GIOSMenuX0 + Left * GIOSMenuWidth / Viewport->SizeX;
 		Width = Width * GIOSMenuWidth / Viewport->SizeX;
 	}
+	// The projection (FCameraSceneNode::UpdateMatrices) already keeps a 4:3 view's height of view for
+	// a box wider than 4:3, so aim at the height of view the box has on the 4:3 screen and undo the
+	// projection's rule: a vertical half-angle tangent of T*0.75 for a box wider than 4:3 there, T/A0
+	// otherwise. Boxes that stay wide (the Weapon settings' 3D view) then keep their field of view.
 	if( Width > 0.f && Height > 0.f && Viewport->SizeX > 0 && Viewport->SizeY > 0 && DisplayFOV > 1.f && DisplayFOV < 170.f )
 	{
 		const FLOAT Aspect = Width / Height;
-		const FLOAT Aspect43 = (Width / Height) * (4.f / 3.f) * Viewport->SizeY / (FLOAT)(GIOSMenuWidth > 0 ? GIOSMenuWidth : Viewport->SizeX);
-		if( Aspect > Aspect43 * 1.01f )
-			DisplayFOV = Min<FLOAT>( 2.f * appAtan( appTan( DisplayFOV * PI / 360.f ) * Aspect / Aspect43 ) * 180.f / PI, 150.f );
+		const FLOAT Aspect43 = Aspect * (4.f / 3.f) * Viewport->SizeY / (FLOAT)(GIOSMenuWidth > 0 ? GIOSMenuWidth : Viewport->SizeX);
+		const FLOAT T = appTan( DisplayFOV * PI / 360.f );
+		const FLOAT V = T / Min<FLOAT>( Aspect43, 4.f / 3.f );
+		const FLOAT NewT = Aspect > 4.f / 3.f ? V / 0.75f : V * Aspect;
+		DisplayFOV = Min<FLOAT>( 2.f * appAtan( NewT ) * 180.f / PI, 150.f );
 	}
 #endif
 
@@ -937,9 +957,12 @@ void UCanvas::execDrawActorClipped( FFrame& Stack, RESULT_DECL )
 	Viewport->Actor->RendMap = OldRendMap;
 
 #if __IOS__
-	// Back to the menus' viewport, not the whole screen.
+	// Back to the menus' viewport, not the whole screen, or to the HUD's while it is inset.
+	extern INT GIOSHudX0, GIOSHudWidth;
 	if( GIOSMenuWidth > 0 )
 		Viewport->RI->SetViewport(GIOSMenuX0,0,GIOSMenuWidth,Viewport->SizeY);
+	else if( GIOSHudWidth > 0 )
+		Viewport->RI->SetViewport(GIOSHudX0,0,GIOSHudWidth,Viewport->SizeY);
 	else
 #endif
 	Viewport->RI->SetViewport(0,0,Viewport->SizeX, Viewport->SizeY);
