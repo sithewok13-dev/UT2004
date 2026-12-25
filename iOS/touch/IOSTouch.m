@@ -1355,6 +1355,7 @@ static int _bShowCamera = 1;
 // world at a lower resolution
 static volatile int _bPerfMode = 0;
 int IOSTouch_PerfMode(void) { return _bPerfMode; }
+void IOSTouch_SetPerfMode(int iLevel) { _bPerfMode = iLevel < 0 ? 0 : iLevel > 3 ? 3 : iLevel; }
 static float _fCameraRing = 0.0f, _fCamSwitchRing = 0.0f;
 // The message line, what it says and when it came
 static char _strCamMessage[192] = "";
