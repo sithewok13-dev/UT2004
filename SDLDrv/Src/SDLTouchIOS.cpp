@@ -425,9 +425,12 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	while( Taunt < 31 && !(GTauntIconsWanted & (1u << Taunt)) )
 		Taunt++;
 	// The same character's same move drawn before: from the cache, no frames drawn. (Keyed by the
-	// player's mesh and first skin too: a move Subversa hasn't got is drawn with them.)
-	FString TauntKey = FString::Printf( TEXT("T:%s:%s:%s:%i"), *GTauntAnims[Taunt], Pawn->Mesh->GetPathName(),
-		Pawn->Skins.Num() && Pawn->Skins(0) ? Pawn->Skins(0)->GetPathName() : TEXT(""), appRound( Pawn->CollisionHeight ) );
+	// player's mesh and first skin too: a move Subversa hasn't got is drawn with them.) The key is
+	// made as a taunt starts and kept for the cache at its end, not printed on each of its frames.
+	static FString TauntKey;
+	if( Taunt != TauntNow )
+		TauntKey = FString::Printf( TEXT("T:%s:%s:%s:%i"), *GTauntAnims[Taunt], Pawn->Mesh->GetPathName(),
+			Pawn->Skins.Num() && Pawn->Skins(0) ? Pawn->Skins(0)->GetPathName() : TEXT(""), appRound( Pawn->CollisionHeight ) );
 	if( Taunt != TauntNow && GiveCachedIcon( IOSTOUCH_WPN_MAX + Taunt, TauntKey ) )
 	{
 		GTauntIconsWanted &= ~(1u << Taunt);
@@ -829,11 +832,15 @@ static void ApplyPerf( APlayerController* PC )
 	// Shadows: the level's shadow projectors looked through each frame, so a new body's shadow (a
 	// new projector, or a pooled material InitShadow has just set back to the projector's own
 	// choice) is a blob from its first frame or so. The level's actors only: a walk of every object
-	// once a second was a spike on the frame, and left new shadows whole for up to the second.
+	// once a second was a spike on the frame, and left new shadows whole for up to the second. The
+	// walk is every fourth frame (and the frame PERF comes on), so it isn't a cost on each frame of
+	// the setting meant to save frame time; a new shadow is whole for three frames at most.
 	ULevel* XLevel = PC ? PC->GetLevel() : NULL;
+	static INT PerfScanFrame = 0;
+	PerfScanFrame = (PerfScanFrame + 1) & 3;
 	if( On && XLevel )
 	{
-		for( INT i=0; i<XLevel->Actors.Num(); i++ )
+		for( INT i=0; (PerfScanFrame == 0 || !GPerfShadows) && i<XLevel->Actors.Num(); i++ )
 		{
 			UBOOL WantsBlob = 0;
 			UShadowBitmapMaterial* Shadow = ProjectorShadow( XLevel->Actors(i), &WantsBlob );
@@ -928,14 +935,16 @@ static INT UseKind( APlayerController* PC )
 		APlayerReplicationInfo* PRI = PC->PlayerReplicationInfo;
 		const INT Team = PRI && PRI->Team ? PRI->Team->TeamIndex : 255;
 		// The vehicles, and apart from them Onslaught's weapon seats, each found on its vehicle by
-		// VehicleBase (the vehicle's WeaponPawns list isn't replicated, so online it is empty).
+		// VehicleBase (the vehicle's WeaponPawns list isn't replicated, so online it is empty). A
+		// weapon pawn with no VehicleBase is a turret standing on its own (ONSStationaryWeaponPawn,
+		// the power core's and node's ONSManualGunPawn), got into like a vehicle.
 		TArray<AVehicle*> Vehicles, Seats;
 		for( INT i=0; L && i<L->Actors.Num(); i++ )
 		{
 			AVehicle* V = Cast<AVehicle>( L->Actors(i) );
 			if( !V || V->bDeleteMe )
 				continue;
-			if( IsA_Named( V, WeaponPawnClass ) )
+			if( IsA_Named( V, WeaponPawnClass ) && V->GetVehicleBase() )
 				Seats.AddItem( V );
 			else if( V->Health > 0 && !V->bNonHumanControl )
 				Vehicles.AddItem( V );
@@ -1192,7 +1201,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 
 	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
 	// A new body: another pawn, or the same address in a new level (GLevelEpoch); CheatPawn is
-	// cleared while the cheat can't be used (dead, between levels), so the next body is new too.
+	// cleared while the player has no body (dead, between levels), so the next body is new too.
 	static APawn* CheatPawn = NULL;
 	static INT CheatEpoch = -1;
 	if( PC && Hud.bCheatAllowed )
@@ -1234,8 +1243,17 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	}
 	else if( Requests & IOSTOUCH_REQ_CHEATROW )
 		IOSTouch_TakeCheatRows();
-	CheatPawn = PC && Hud.bCheatAllowed && IOSTouch_CheatOn() ? PC->Pawn : NULL;
-	CheatEpoch = GLevelEpoch;
+	// Kept while the game is only paused or in a menu (the cheat isn't allowed then, but the body is
+	// the same, so coming back mustn't hand out LOADED again); dropped once the body is gone or the
+	// cheat is off. CheatEpoch is the level CheatPawn was noted in, so a body at the same address in
+	// a new level is still new.
+	if( !PC || !PC->Pawn || !IOSTouch_CheatOn() )
+		CheatPawn = NULL;
+	else if( Hud.bCheatAllowed )
+	{
+		CheatPawn = PC->Pawn;
+		CheatEpoch = GLevelEpoch;
+	}
 
 	if( Requests & IOSTOUCH_REQ_MENU )
 		TapKey( this, IK_Escape );
