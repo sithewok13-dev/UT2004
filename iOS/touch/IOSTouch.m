@@ -1296,7 +1296,9 @@ static void IOSTouch_HudRowReset(int row)
 static void IOSTouch_HudResetAll(void)
 {
   IOSTouch_HudPrefs();
-  _iHudStyle = IOSTOUCH_HUD_SPLIT;
+  // (UT2004) the style stays NONE, as IOSTouch_LoadHudPrefs keeps it: SPLIT
+  // would lay the thumb cluster out above DOOM's pills, which never show
+  _iHudStyle = IOSTOUCH_HUD_NONE;
   _iHudSize = 1;
   _iHudBarSize = 1;
   _bHudFace = 1;
@@ -1306,7 +1308,7 @@ static void IOSTouch_HudResetAll(void)
   _iUseMode = 0;
   IOSTouch_SaveHudPrefs();
   _ctHudResets++;
-  IOSTouch_Message("HUD back to the defaults: split, medium, face on, both opacities 100%");
+  IOSTouch_Message("HUD panel back to the defaults: DODGE off, USE auto, both opacities 100%");
 }
 
 static float _fFpsRing = 0.0f;
@@ -4349,6 +4351,8 @@ typedef struct {
   int iHudPanelKey;          // (what the rows were laid out for: -1 not yet)
   int ctOpacityResetsFelt;
   int iMaxFpsLabel;
+  int iUseLabel;             // (UT2004) what USE says: _hud.iUseKind (-1 not yet)
+  UISlider *sliderResetByHold; // (UT2004) the slider a hold put back to its default, until it lifts
   int iMaxFpsSaved;
   int ctMaxFpsFelt;
   CADisplayLink *frameRateLink;
@@ -4526,6 +4530,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
       iMaxFpsSaved = _iMaxFps;
     }
     iMaxFpsLabel = -1;
+    iUseLabel = -1;
     ctMaxFpsFelt = _ctMaxFpsChanges;
     fpsRing = IOSTouch_MakeHoldRing(_aButtons[BTN_TRAYFPS].radius);
     [aButtonViews[BTN_TRAYFPS].layer addSublayer:fpsRing];
@@ -4954,7 +4959,9 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
 - (void)opacitySlid:(UISlider *)slider
 {
   const int bHud = (slider == hudOpacitySlider);
-  if (!_bOpacityOpen || !_bTrayOpen) {
+  // (UT2004) a hold reset it: the finger still tracking can't bring the old
+  // value back before it lifts
+  if (!_bOpacityOpen || !_bTrayOpen || slider == sliderResetByHold) {
     slider.value = bHud ? _fHudOpacity : _fOpacity;
     return;
   }
@@ -4972,14 +4979,16 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   const int bHud = (slider == hudOpacitySlider);
   [self hudRowNameTapped:hudRowName[bHud ? IOSTOUCH_HUDROW_HUD : IOSTOUCH_HUDROW_BUTTONS]];
   slider.value = bHud ? _fHudOpacity : _fOpacity;
-  if (bHud) IOSTouch_SetHudOpacity(_fHudOpacity, 1);
-  else [[NSUserDefaults standardUserDefaults] setFloat:_fOpacity forKey:IOSTOUCH_OPACITY_DEFAULTS_KEY];
-  IOSTouch_Message(bHud ? "HUD opacity: back to the default" : "Button opacity: back to the default");
+  // The slider keeps tracking the finger (the hold doesn't cancel its
+  // touches): the default is kept until it lifts. IOSTouch_HudRowReset has
+  // already saved it and shown the toast.
+  sliderResetByHold = slider;
 }
 
 - (void)opacityLifted:(UISlider *)slider
 {
   [self opacitySlid:slider];
+  if (slider == sliderResetByHold) sliderResetByHold = nil; // (UT2004) the default, saved below
   if (slider == hudOpacitySlider) {
     slider.value = _fHudOpacity;
     IOSTouch_SetHudOpacity(_fHudOpacity, 1);
@@ -5006,7 +5015,6 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   const int bGyro = IOSTouch_GyroAvailable();
   {
     // (UT2004) USE says what it would do
-    static int iUseLabel = -1;
     const int k = _hud.iUseKind;
     if (iUseLabel != k) {
       iUseLabel = k;
@@ -5058,6 +5066,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
       }
     }
     if (opacityBack.hidden == bShow) opacityBack.hidden = !bShow;
+    if (!bShow) sliderResetByHold = nil; // (UT2004) a lift missed: no hold's reset outlives the panel
   }
   for (int i = 0; i < IOSTOUCH_NUM_BUTTONS; i++) {
     UILabel *l = aButtonViews[i];
@@ -5768,6 +5777,9 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       || aButtonViews[BTN_TRAYNOCLIP].hidden == IOSTouch_IsShown(BTN_TRAYNOCLIP)
       || aButtonViews[BTN_TRAYGAMES].hidden == IOSTouch_IsShown(BTN_TRAYGAMES)
       || aButtonViews[BTN_CAMERA].hidden == IOSTouch_IsShown(BTN_CAMERA)
+      // (UT2004) USE (AUTO) comes and goes with the game's use state, and
+      // says ENTER, EXIT or USE: both follow _hud.iUseKind every frame
+      || aButtonViews[BTN_MAP].hidden == IOSTouch_IsShown(BTN_MAP) || iUseLabel != _hud.iUseKind
       || _bTrayOpen != bTrayWasOpen || _iFpsShown != iFpsWas || iShownNow != iShownWas
       || opacityBack.hidden == (_bOpacityOpen && _bTrayOpen)) {
     [self refreshButtonLooks];
