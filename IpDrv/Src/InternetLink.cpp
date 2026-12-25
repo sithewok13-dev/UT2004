@@ -11,6 +11,11 @@ Revision history:
 -----------------------------------------------------------------------------*/
 
 #include "UnIpDrv.h"
+#ifdef __IOS__
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <errno.h>
+#endif
 
 /*-----------------------------------------------------------------------------
 	Defines.
@@ -1203,6 +1208,117 @@ INT FArchiveUdpWriter::Tell()
 {
 	return SendData.Num();
 }
+
+#ifdef __IOS__
+/*-----------------------------------------------------------------------------
+	Local subnet sends (iOS).
+-----------------------------------------------------------------------------*/
+
+// Takes the interfaces a LAN game can be on: up IPv4 ones that are not
+// loopback, point-to-point (VPN), cellular (pdp_ip) or link-local
+// (169.254/16, which a USB or tethered link can have and no game host uses).
+static UBOOL UsableLanInterface( struct ifaddrs* If, DWORD& Own, DWORD& Mask )
+{
+	if( !If->ifa_addr || !If->ifa_netmask || If->ifa_addr->sa_family != AF_INET )
+		return 0;
+	if( (If->ifa_flags & (IFF_UP|IFF_LOOPBACK|IFF_POINTOPOINT)) != IFF_UP )
+		return 0;
+	if( If->ifa_name && strncmp( If->ifa_name, "pdp_ip", 6 ) == 0 )
+		return 0;
+	Own  = ntohl( ((struct sockaddr_in*)If->ifa_addr)->sin_addr.s_addr );
+	Mask = ntohl( ((struct sockaddr_in*)If->ifa_netmask)->sin_addr.s_addr );
+	if( (Own & 0xFFFF0000) == 0xA9FE0000 )
+		return 0;
+	return 1;
+}
+
+FLocalSubnetSend SendToEachLocalHost( SOCKET Socket, DWORD Port, const BYTE* Data, INT Count )
+{
+	FLocalSubnetSend Result;
+	appMemzero( &Result, sizeof(Result) );
+	if( Socket == INVALID_SOCKET )
+		return Result;
+	struct ifaddrs* List = NULL;
+	if( getifaddrs( &List ) != 0 )
+		return Result;
+	TArray<DWORD> Done;
+	for( struct ifaddrs* If = List; If; If = If->ifa_next )
+	{
+		DWORD Own, Mask;
+		if( !UsableLanInterface( If, Own, Mask ) )
+			continue;
+		if( Mask < 0xFFFFFC00 )
+		{
+			// A big subnet: only the 1024 addresses round the phone's are asked.
+			Mask = 0xFFFFFC00;
+			Result.Capped = 1;
+		}
+		DWORD Net = Own & Mask;
+		// Two addresses on one subnet would ask every host twice.
+		if( Done.FindItemIndex( Net ) != INDEX_NONE )
+			continue;
+		Done.AddItem( Net );
+		for( DWORD Host = 1; Host < (~Mask); Host++ )
+		{
+			FIpAddr To;
+			To.Addr = Net | Host;
+			To.Port = Port;
+			if( To.Addr == Own )
+				continue;
+			// A raw sendto, because FUdpLink::SendTo logs every failure, and
+			// while the Local Network permission is off every one fails.
+			SOCKADDR_IN SockAddr;
+			appMemzero( &SockAddr, sizeof(SockAddr) );
+			SockAddr.sin_family = AF_INET;
+			SockAddr.sin_port = htons( To.Port );
+			SockAddr.sin_addr.s_addr = htonl( To.Addr );
+			if( sendto( Socket, (const char*)Data, Count, 0, (LPSOCKADDR)&SockAddr, sizeof(SockAddr) ) < 0 )
+			{
+				Result.Failed++;
+				Result.LastError = errno;
+			}
+			else
+				Result.Sent++;
+		}
+	}
+	freeifaddrs( List );
+	return Result;
+}
+
+void LogLocalSubnetSend( const TCHAR* What, DWORD Port, const FLocalSubnetSend& Result )
+{
+	debugf( TEXT("(iOS) %s: sent to %i addresses on this WiFi, port %i, %i failed (last errno %i)%s"),
+		What, Result.Sent, (INT)Port, Result.Failed, Result.LastError,
+		Result.Capped ? TEXT(", the subnet is bigger than /22 so only the 1024 addresses round this phone were asked (use Open IP for the others)") : TEXT("") );
+	if( !Result.Sent && Result.Failed )
+		debugf( TEXT("(iOS) %s: every send failed, the Local Network permission may be off (Settings > Privacy & Security > Local Network)"), What );
+	else if( !Result.Sent )
+		debugf( TEXT("(iOS) %s: no WiFi or Personal Hotspot network to send on"), What );
+}
+
+DWORD GetLocalLanAddress()
+{
+	struct ifaddrs* List = NULL;
+	if( getifaddrs( &List ) != 0 )
+		return 0;
+	// WiFi first, then the phone's own Personal Hotspot, then whatever else is usable.
+	DWORD WiFi = 0, Hotspot = 0, Other = 0;
+	for( struct ifaddrs* If = List; If; If = If->ifa_next )
+	{
+		DWORD Own, Mask;
+		if( !UsableLanInterface( If, Own, Mask ) )
+			continue;
+		if( !WiFi && If->ifa_name && strcmp( If->ifa_name, "en0" ) == 0 )
+			WiFi = Own;
+		else if( !Hotspot && If->ifa_name && strncmp( If->ifa_name, "bridge", 6 ) == 0 )
+			Hotspot = Own;
+		else if( !Other )
+			Other = Own;
+	}
+	freeifaddrs( List );
+	return WiFi ? WiFi : Hotspot ? Hotspot : Other;
+}
+#endif
 
 /*-----------------------------------------------------------------------------
 	The end.

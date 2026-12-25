@@ -392,6 +392,37 @@ UBOOL WebRtcQuerySend( INT Id, const BYTE* Data, INT Count );
 INT WebRtcQueryRecv( INT Id, BYTE* Data, INT Max );
 void WebRtcQueryClose( INT Id );
 void AddMasterServers( class AMasterServerLink* Link, FArchive& Ar );
+#ifdef __IOS__
+// A sideloaded app may not broadcast (that needs Apple's multicast entitlement),
+// so the LAN search and a host's beacon go to each address of the phone's WiFi
+// subnets instead, which only needs the Local Network permission.
+struct FLocalSubnetSend
+{
+	INT Sent;		// Packets that went out.
+	INT Failed;		// Packets sendto refused, and the errno of the last one.
+	INT LastError;
+	UBOOL Capped;	// A subnet bigger than /22 was cut down to the 1024 addresses round the phone's.
+};
+// Sends Data to every other address of each WiFi or Personal Hotspot subnet on Port, without logging each failure.
+FLocalSubnetSend SendToEachLocalHost( SOCKET Socket, DWORD Port, const BYTE* Data, INT Count );
+// Logs one summary line of a SendToEachLocalHost.
+void LogLocalSubnetSend( const TCHAR* What, DWORD Port, const FLocalSubnetSend& Result );
+// The phone's WiFi (en0) or Personal Hotspot address in host byte order, 0 when it has none.
+DWORD GetLocalLanAddress();
+// Keeps the first packet written to it instead of sending it, so one packet can go to many addresses.
+struct FArchivePacket : public FArchiveUdpWriter
+{
+	TArray<BYTE> Packet;
+	FArchivePacket()
+	:	FArchiveUdpWriter( NULL, FIpAddr() )
+	{}
+	virtual void Flush()
+	{
+		if( !Packet.Num() )
+			Packet = SendData;
+	}
+};
+#endif
 
 /*-----------------------------------------------------------------------------
 	Public includes.
