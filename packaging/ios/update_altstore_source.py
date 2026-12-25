@@ -7,8 +7,8 @@ with the .ipa it just built and uploaded:
 
     python3 packaging/ios/update_altstore_source.py \
         --source packaging/ios/altstore-source.json \
-        --tag ios-v0.1 --notes docs/ios/RELEASE_NOTES.md \
-        --ipa Wolf3D-ios.ipa
+        --tag ios-v0.1 --notes packaging/ios/RELEASE_NOTES_ios-v0.1.md \
+        --ipa UT2004.ipa
 
 For each .ipa it reads the bundle id, version, build number and minimum iOS
 version from the app's own Info.plist, finds the app in the source by its
@@ -26,14 +26,22 @@ every push, so its file stops matching the entry) is dropped once a
 numbered release is added. Standard library only. Exits non-zero, leaving the file as it
 was, if anything doesn't add up.
 
-Every push that publishes ios-latest makes it the Latest release (the
-owner's call, Dec 2026: every new build goes to everyone), and its run calls
-this with --tag ios-latest and --description instead of --notes:
+Until a numbered release is out, every push that publishes ios-latest makes
+it the Latest release (the owner's call, Dec 2026: every new build goes to
+everyone), and its run calls this with --tag ios-latest and --description
+instead of --notes. Once a numbered release is out, the source stays on it:
+a push run calls this with --drop-latest instead, which only removes any
+ios-latest entry still in the source (left there if the release run's own
+update failed, or if the numbered release was made by hand), so its Latest
+release and the source agree and no entry's size and SHA-256 go stale.
+
+    python3 packaging/ios/update_altstore_source.py \
+        --source packaging/ios/altstore-source.json --drop-latest
 
     python3 packaging/ios/update_altstore_source.py \
         --source packaging/ios/altstore-source.json \
         --tag ios-latest --description "Build 30 · 2026-12-20 ..." \
-        --ipa Wolf3D-ios.ipa
+        --ipa UT2004.ipa
 
 That puts the build at the top (marketingVersion "build <n>": the
 app's build number, or --build if given, so it matches the release's
@@ -118,15 +126,25 @@ def summary(notes_path, tag, repo):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--source", required=True)
-    p.add_argument("--tag", required=True)
+    p.add_argument("--tag", help="the release's tag (not with --drop-latest)")
+    p.add_argument("--drop-latest", action="store_true",
+                   help="only remove any ios-latest entry (once a numbered release is out)")
     p.add_argument("--notes", help="the release notes (numbered releases)")
     p.add_argument("--description", help="the entry's text (ios-latest)")
-    p.add_argument("--ipa", action="append", required=True)
-    p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), required=not os.environ.get("GITHUB_REPOSITORY"))
+    p.add_argument("--ipa", action="append", help="the .ipa (not with --drop-latest)")
+    p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), help="owner/name (default: $GITHUB_REPOSITORY)")
     p.add_argument("--build", help="the build number shown for ios-latest (default: the app's CFBundleVersion)")
     p.add_argument("--date", help="ISO 8601 (default: now, UTC)")
     a = p.parse_args()
 
+    if a.drop_latest:
+        if a.tag or a.ipa or a.notes or a.description:
+            raise SystemExit("--drop-latest takes only --source")
+        return drop_latest(a.source)
+    if not a.tag or not a.ipa:
+        raise SystemExit("--tag and --ipa are needed (or --drop-latest)")
+    if not a.repo:
+        raise SystemExit("--repo is needed (GITHUB_REPOSITORY isn't set)")
     latest = a.tag == "ios-latest"
     if not latest and not re.fullmatch(r"(ios-)?v[0-9][0-9A-Za-z.\-]*", a.tag):
         raise SystemExit(f"tag {a.tag!r} doesn't look like a release tag (ios-v..., v... or ios-latest)")
@@ -172,20 +190,54 @@ def main():
             except (TypeError, ValueError): return 0
         app["versions"] = sorted([entry] + [v for v in app.get("versions", []) if not same(v)],
                                  key=build, reverse=True)
-        # The newest, for older AltStore and SideStore versions that only read
-        # these app-level keys
-        top = app["versions"][0]
-        app.update(version=top["version"], versionDate=top["date"],
-                   versionDescription=top["localizedDescription"],
-                   downloadURL=top["downloadURL"], size=top["size"])
+        update_top(app)
         print(f"{bundle_id}: {entry['marketingVersion']} = {entry['version']} ({entry['buildVersion']}), {size} bytes")
 
+    write(a.source, source)
+
+
+def update_top(app):
+    """The newest entry's details, for older AltStore and SideStore versions
+    that only read these app-level keys."""
+    top = app["versions"][0]
+    app.update(version=top["version"], versionDate=top["date"],
+               versionDescription=top["localizedDescription"],
+               downloadURL=top["downloadURL"], size=top["size"])
+
+
+def write(path, source):
     tmp = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False,
-                                      dir=os.path.dirname(os.path.abspath(a.source)))
+                                      dir=os.path.dirname(os.path.abspath(path)))
     with tmp:
         json.dump(source, tmp, indent=2, ensure_ascii=False)
         tmp.write("\n")
-    os.replace(tmp.name, a.source)
+    os.replace(tmp.name, path)
+
+
+def drop_latest(path):
+    """Removes every ios-latest entry. The file is left untouched if it has
+    none, so the workflow sees no change and commits nothing."""
+    with open(path, encoding="utf-8") as f:
+        source = json.load(f)
+    dropped = 0
+    for app in source.get("apps", []):
+        versions = app.get("versions", [])
+        kept = [v for v in versions if "/releases/download/ios-latest/" not in v.get("downloadURL", "")]
+        if len(kept) == len(versions):
+            continue
+        if not kept:
+            # The numbered release's own entry is missing too (its run's update failed): only a
+            # re-run of that release run can add it
+            raise SystemExit(f"{app.get('bundleIdentifier')}: only ios-latest entries, none would be left;"
+                             " re-run the numbered release's run to add its entry")
+        dropped += len(versions) - len(kept)
+        app["versions"] = kept
+        update_top(app)
+        print(f"{app.get('bundleIdentifier')}: dropped the ios-latest entry, top is now {kept[0].get('marketingVersion')}")
+    if dropped:
+        write(path, source)
+    else:
+        print("No ios-latest entry in the source")
 
 
 if __name__ == "__main__":
