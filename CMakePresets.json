@@ -77,6 +77,15 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
     },
     {
+      "name": "ios-sim-arm64",
+      "inherits": "ios-arm64",
+      "binaryDir": "${sourceDir}/build/ios-sim-arm64",
+      "cacheVariables": {
+        "CMAKE_OSX_SYSROOT": "iphonesimulator",
+        "VCPKG_TARGET_TRIPLET": "arm64-ios-simulator"
+      }
+    },
+    {
       "name": "web",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/web",
@@ -175,6 +184,12 @@
     {
       "name": "ios-arm64-release",
       "configurePreset": "ios-arm64",
+      "targets": ["ut_ipa"],
+      "nativeToolOptions": ["-k", "0"]
+    },
+    {
+      "name": "ios-sim-arm64-release",
+      "configurePreset": "ios-sim-arm64",
       "targets": ["ut_ipa"],
       "nativeToolOptions": ["-k", "0"]
     },

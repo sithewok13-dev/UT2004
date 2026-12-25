@@ -1,4 +1,5 @@
-# Fills the app bundle with the System and script files and packs build/ios-arm64/UT2004.ipa.
+# Fills the app bundle with the System and script files and packs build/ios-arm64/UT2004.ipa
+# (build/ios-sim-arm64 for the simulator, whose app is signed ad hoc).
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 
 set(UT_IOS_BUNDLE_ID "org.ut2004.game" CACHE STRING "Bundle identifier, it must match the provisioning profile when signing")
@@ -10,6 +11,11 @@ execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOUR
   OUTPUT_VARIABLE UT_IOS_BUILD_NUMBER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT UT_IOS_BUILD_NUMBER)
   set(UT_IOS_BUILD_NUMBER 1)
+endif()
+if(UT_IOS_SIMULATOR)
+  set(UT_IOS_PLATFORM iPhoneSimulator)
+else()
+  set(UT_IOS_PLATFORM iPhoneOS)
 endif()
 configure_file(Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
 set_target_properties(SDLLaunch PROPERTIES
@@ -24,7 +30,10 @@ target_link_libraries(SDLLaunch PRIVATE OpenAL::OpenAL
 set(UT_APP $<TARGET_BUNDLE_DIR:SDLLaunch>)
 set(UT_ICON ${CMAKE_SOURCE_DIR}/Android/app/src/main/res/mipmap-mdpi/ic_launcher.png)
 set(UT_IPA_DIR ${CMAKE_BINARY_DIR}/ipa)
-if(UT_IOS_SIGN_IDENTITY)
+if(UT_IOS_SIMULATOR)
+  # The simulator runs an ad hoc signature, no team or profile needed.
+  set(UT_SIGN COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/sign.py --app ${UT_APP} --identity -)
+elseif(UT_IOS_SIGN_IDENTITY)
   if(NOT EXISTS "${UT_IOS_PROVISIONING_PROFILE}")
     message(FATAL_ERROR "UT_IOS_SIGN_IDENTITY needs UT_IOS_PROVISIONING_PROFILE")
   endif()
