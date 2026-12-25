@@ -774,15 +774,17 @@ static UBOOL IsA_Named( UObject* Obj, const FName& Name )
 }
 
 // What USE would do (IOSTouchHud.iUseKind): 2 leave the vehicle the player drives; 3 use, in
-// Assault (its objectives are used) or standing in a UseTrigger; 1 get into a vehicle near enough
-// (within its EntryRadius, looked for four times a second); 0 nothing.
+// Assault, offline or online (its objectives are used), or standing in a UseTrigger; 1 get into a
+// vehicle near enough (within its EntryRadius, looked for four times a second); 0 nothing.
 static INT UseKind( APlayerController* PC )
 {
 	APawn* P = PC->Pawn;
 	if( P->IsA( AVehicle::StaticClass() ) )
 		return 2;
-	static const FName AssaultGame( TEXT("ASGameInfo") ), UseTriggerClass( TEXT("UseTrigger") );
-	if( IsA_Named( PC->Level->Game, AssaultGame ) )
+	static const FName AssaultGame( TEXT("ASGameInfo") ), AssaultGRI( TEXT("ASGameReplicationInfo") ), UseTriggerClass( TEXT("UseTrigger") );
+	// (Online the game itself is the server's: Level->Game is NULL here, the game's replication
+	// info says it is Assault.)
+	if( IsA_Named( PC->Level->Game, AssaultGame ) || IsA_Named( PC->GameReplicationInfo, AssaultGRI ) )
 		return 3;
 	for( INT i=0; i<P->Touching.Num(); i++ )
 		if( IsA_Named( P->Touching(i), UseTriggerClass ) )
