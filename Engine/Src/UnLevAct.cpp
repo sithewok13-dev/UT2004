@@ -18,8 +18,44 @@ Revision history:
 // Create a new actor. Returns the new actor, or NULL if failure.
 //
 #ifdef __IOS__
-// (iOS) Pawns that failed to fit in a row (offline): see SpawnActor.
-static INT GIOSPawnSpawnFails = 0;
+// (iOS) Set by AActor::execSpawn (UnScript.cpp) for the one SpawnActor call that GameInfo.RestartPlayer
+// makes to put the local human player in, offline. SpawnActor takes it on entry and clears it, so the
+// spawns that pawn makes in turn (its inventory, effects) are not affected.
+UBOOL GIOSPlayerRestartSpawn = 0;
+// (iOS) Set around the first, ordinary try of such a spawn: its failure logs what is in the way.
+static UBOOL GIOSLogSpawnBlockers = 0;
+
+// (iOS) What keeps a pawn of extent Extent from fitting at Location: the world geometry (a BSP, terrain
+// or bWorldGeometry actor, BlockingVolumes included) and, given the spawned actor, the actors it is
+// blocked by there. Only names them; the spawn decides by its own checks.
+static void IOSLogSpawnBlockers( ULevel* Level, UClass* Class, FVector Location, FVector Extent, AActor* Actor )
+{
+	FCheckResult Hit(1.f);
+	if( Level->EncroachingWorldGeometry( Hit, Location, Extent, 0, Level->GetLevelInfo() ) && Hit.Actor )
+		debugf( TEXT("(iOS) %s at (%.0f %.0f %.0f): in the world geometry of %s %s"), Class->GetName(),
+			Location.X, Location.Y, Location.Z, Hit.Actor->GetClass()->GetName(), Hit.Actor->GetName() );
+	if( Actor && Level->Hash )
+	{
+		FMemMark Mark(GMem);
+		for( FCheckResult* Test = Level->Hash->ActorEncroachmentCheck( GMem, Actor, Location, Actor->Rotation, TRACE_AllColliding, 0 ); Test; Test = Test->GetNext() )
+			if( Test->Actor && Test->Actor != Actor && Test->Actor != Level->GetLevelInfo() && Actor->IsBlockedBy( Test->Actor ) )
+				debugf( TEXT("(iOS) %s at (%.0f %.0f %.0f): in the way: %s %s (at %.0f %.0f %.0f%s%s%s)"), Class->GetName(),
+					Location.X, Location.Y, Location.Z, Test->Actor->GetClass()->GetName(), Test->Actor->GetName(),
+					Test->Actor->Location.X, Test->Actor->Location.Y, Test->Actor->Location.Z,
+					Test->Actor->bWorldGeometry ? TEXT(", world geometry") : TEXT(""),
+					Test->Actor->bBlocksTeleport ? TEXT(", blocks teleport") : TEXT(""),
+					Test->Actor->IsA(APawn::StaticClass()) ? TEXT(", a pawn") : TEXT("") );
+		Mark.Pop();
+	}
+}
+
+// (iOS) Sets a flag for the scope of a call, and clears it when the call returns or unwinds.
+struct FIOSScopedFlag
+{
+	UBOOL& Flag;
+	FIOSScopedFlag( UBOOL& InFlag, UBOOL Value ) : Flag(InFlag) { Flag = Value; }
+	~FIOSScopedFlag() { Flag = 0; }
+};
 #endif
 
 AActor* ULevel::SpawnActor
@@ -37,6 +73,12 @@ AActor* ULevel::SpawnActor
 )
 {
 	guard(ULevel::SpawnActor);
+
+#ifdef __IOS__
+	// Taken here and cleared, so no spawn below this one sees it.
+	const UBOOL bIOSPlayerRestart = GIOSPlayerRestartSpawn, bIOSLogBlockers = GIOSLogSpawnBlockers;
+	GIOSPlayerRestartSpawn = GIOSLogSpawnBlockers = 0;
+#endif
 
     if( GetFlags() & RF_Unreachable )
         return NULL;
@@ -83,30 +125,79 @@ AActor* ULevel::SpawnActor
 	check(Template!=NULL);
 
 #ifdef __IOS__
-	// (iOS) A pawn that keeps failing to fit goes in anyway after a few tries.
-	// The ladder's tutorial (TUT-DM) blocks its one PlayerStart, so the player
-	// was never put in and the picture stayed still. Offline only.
-	const UBOOL bIOSPawn = !GIsEditor && Class->IsChildOf(APawn::StaticClass()) && !Class->IsChildOf(AVehicle::StaticClass())
-		&& GetLevelInfo()->NetMode == NM_Standalone;
-	if( bIOSPawn && !bNoCollisionFail && GIOSPawnSpawnFails >= 3 )
+	// (iOS) The local human player's restart, offline (GameInfo.RestartPlayer, see GIOSPlayerRestartSpawn).
+	// The ladder's tutorial (TUT-DM) blocks its one PlayerStart, so the player was never put in and the
+	// picture stayed still: RestartPlayer's two tries fail and nothing restarts the player until FIRE is
+	// pressed. Here the first failed try already looks further. The ordinary spawn first, then spots
+	// around the start that a line from it reaches (each the ordinary spawn, with its fit and
+	// encroachment checks), and only then the start itself without the fit check. Bots, monsters, a
+	// Redeemer's warhead and online games never get here.
+	UBOOL bIOSForced = 0;
+	if( bIOSPlayerRestart && !bNoCollisionFail && !GIsEditor && GetLevelInfo()->NetMode == NM_Standalone
+		&& Class->IsChildOf(APawn::StaticClass()) && !Class->IsChildOf(AVehicle::StaticClass()) )
 	{
-		debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f) without the fit check, after %i failed tries"),
-			Class->GetName(), Location.X, Location.Y, Location.Z, GIOSPawnSpawnFails );
+		AActor* Spawned;
+		{
+			FIOSScopedFlag LogBlockers( GIOSLogSpawnBlockers, 1 );
+			Spawned = SpawnActor( Class, InName, Location, Rotation, Template, 0, bRemoteOwned, Owner, Instigator, bNoFail );
+		}
+		if( Spawned )
+			return Spawned;
+
+		// 3 distances x 8 directions x 2 heights: 48 tries at most, none of which comes back here.
+		static const FLOAT Distances[3] = { 1.2f, 2.2f, 3.5f };
+		const FLOAT Radius = Max<FLOAT>( Template->CollisionRadius, 1.f ), Height = Template->CollisionHeight;
+		for( INT Up = 0; Up < 2; Up++ )
+			for( INT d = 0; d < 3; d++ )
+				for( INT Dir = 0; Dir < 8; Dir++ )
+				{
+					const FLOAT Angle = Dir * PI / 4.f;
+					const FVector Spot = Location + FVector( appCos(Angle) * Distances[d] * Radius, appSin(Angle) * Distances[d] * Radius, Up * Height * 0.5f );
+					FCheckResult Hit(1.f);
+					if( !SingleLineCheck( Hit, NULL, Spot, Location, TRACE_World ) )
+						continue;
+					Spawned = SpawnActor( Class, InName, Spot, Rotation, Template, 0, bRemoteOwned, Owner, Instigator, bNoFail );
+					if( Spawned )
+					{
+						debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f), %.0f from its start at (%.0f %.0f %.0f), which is blocked"),
+							Class->GetName(), Spawned->Location.X, Spawned->Location.Y, Spawned->Location.Z,
+							(Spawned->Location - Location).Size(), Location.X, Location.Y, Location.Z );
+						return Spawned;
+					}
+				}
+
+		// Nowhere around it either: at the start, moved out of the walls as far as FindSpot gets it even
+		// when it gives up, without the fit check. Touch still goes out (bIOSForced, below).
+		const FVector Start = Location;
+		if( Template->bCollideWorld || Template->bCollideWhenPlacing )
+			FindSpot( Template->GetCylinderExtent(), Location );
+		debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f) without the fit check: its start at (%.0f %.0f %.0f) and the spots around it are blocked"),
+			Class->GetName(), Location.X, Location.Y, Location.Z, Start.X, Start.Y, Start.Z );
 		bNoCollisionFail = 1;
+		bIOSForced = 1;
 	}
 #endif
 
 	// Make sure actor will fit at desired location, and adjust location if necessary.
 	if( (Template->bCollideWorld || (Template->bCollideWhenPlacing && (GetLevelInfo()->NetMode != NM_Client))) && !bNoCollisionFail )
+	{
+#ifdef __IOS__
+		// FindSpot moves Location even when it fails: the log names what is at the start itself.
+		const FVector IOSStart = Location;
+#endif
 		if( !FindSpot( Template->GetCylinderExtent(), Location ) )
 		{
 #ifdef __IOS__
-			if( bIOSPawn )
-				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): in the world's geometry (%i)"),
-					Class->GetName(), Location.X, Location.Y, Location.Z, ++GIOSPawnSpawnFails );
+			if( bIOSLogBlockers )
+			{
+				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): in the world's geometry"),
+					Class->GetName(), IOSStart.X, IOSStart.Y, IOSStart.Z );
+				IOSLogSpawnBlockers( this, Class, IOSStart, Template->GetCylinderExtent(), NULL );
+			}
 #endif
 			return NULL;
 		}
+	}
 
 	// Add at end of list.
 	INT iActor = Actors.Add();
@@ -173,9 +264,12 @@ AActor* ULevel::SpawnActor
 		if( CheckEncroachment( Actor, Actor->Location, Actor->Rotation, 1 ) )
 		{
 #ifdef __IOS__
-			if( bIOSPawn )
-				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): another actor is in the way (%i)"),
-					Class->GetName(), Location.X, Location.Y, Location.Z, ++GIOSPawnSpawnFails );
+			if( bIOSLogBlockers )
+			{
+				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): another actor is in the way"),
+					Class->GetName(), Location.X, Location.Y, Location.Z );
+				IOSLogSpawnBlockers( this, Class, Location, Actor->GetCylinderExtent(), Actor );
+			}
 #endif
 			DestroyActor( Actor );
 			return NULL;
@@ -183,6 +277,18 @@ AActor* ULevel::SpawnActor
 		if( Actor->bCollideActors && Hash )
 			Hash->AddActor( Actor );
 	}
+#ifdef __IOS__
+	// (iOS) Placed without the fit check: the touch pass of the encroachment check still runs, at the
+	// same point, so triggers and volumes at the start see the pawn arrive. Its verdict is ignored.
+	else if( bIOSForced )
+	{
+		if( Actor->bCollideActors && Hash )
+			Hash->RemoveActor( Actor );
+		CheckEncroachment( Actor, Actor->Location, Actor->Rotation, 1 );
+		if( Actor->bCollideActors && Hash )
+			Hash->AddActor( Actor );
+	}
+#endif
 
 	// Send PostBeginPlay.
 	Actor->eventPostBeginPlay();
@@ -198,11 +304,6 @@ AActor* ULevel::SpawnActor
 	if( !GIsEditor && !Actor->Base && Actor->bCollideWorld && Actor->bShouldBaseAtStartup 
 		 && ((Actor->Physics == PHYS_None) || (Actor->Physics == PHYS_Rotating)) )
 		Actor->FindBase();
-
-#ifdef __IOS__
-	if( bIOSPawn )
-		GIOSPawnSpawnFails = 0;
-#endif
 
 	// Success: Return the actor.
 	if( InTick )

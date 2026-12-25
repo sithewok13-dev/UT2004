@@ -2350,6 +2350,41 @@ void AActor::execTraceThisActor( FFrame& Stack, RESULT_DECL )
 // Spawn and Destroy //
 ///////////////////////
 
+#ifdef __IOS__
+// (iOS) UnLevAct.cpp: makes ULevel::SpawnActor look further when the local human player's restart
+// doesn't fit (the ladder's tutorial, TUT-DM, blocks its one PlayerStart).
+extern UBOOL GIOSPlayerRestartSpawn;
+
+// (iOS) Whether this Spawn is GameInfo.RestartPlayer putting the local human player in, offline:
+// the calling script function is RestartPlayer on a GameInfo, and its aPlayer parameter is a
+// PlayerController played on this device (its Player a viewport). Bots have no Player, and online
+// the clients don't run the game.
+static UBOOL IOSIsLocalPlayerRestart( AActor* Self, FFrame& Stack )
+{
+	static FName NAME_IOSRestartPlayer( TEXT("RestartPlayer") ), NAME_IOSaPlayer( TEXT("aPlayer") );
+	if( GIsEditor || !Self->Level || Self->Level->NetMode != NM_Standalone || !Self->IsA(AGameInfo::StaticClass()) )
+		return 0;
+	if( !Stack.Node || Stack.Node->GetFName() != NAME_IOSRestartPlayer || Stack.Object != Self || !Stack.Locals )
+		return 0;
+	for( TFieldIterator<UProperty> It(Stack.Node); It && (It->PropertyFlags & CPF_Parm); ++It )
+	{
+		if( It->GetFName() != NAME_IOSaPlayer )
+			continue;
+		UObjectProperty* Prop = Cast<UObjectProperty>( *It );
+		APlayerController* PC = Prop ? Cast<APlayerController>( *(UObject**)(Stack.Locals + Prop->Offset) ) : NULL;
+		return PC && PC->Player && Cast<UViewport>( PC->Player );
+	}
+	return 0;
+}
+
+// (iOS) Sets GIOSPlayerRestartSpawn for the scope of the SpawnActor call, cleared however it returns.
+struct FIOSPlayerRestartScope
+{
+	FIOSPlayerRestartScope( UBOOL bOn ) { GIOSPlayerRestartSpawn = bOn; }
+	~FIOSPlayerRestartScope() { GIOSPlayerRestartSpawn = 0; }
+};
+#endif
+
 void AActor::execSpawn( FFrame& Stack, RESULT_DECL )
 {
 	guardSlow(AActor::execSpawn);
@@ -2362,6 +2397,9 @@ void AActor::execSpawn( FFrame& Stack, RESULT_DECL )
 	P_FINISH;
 
 	clock(GStats.DWORDStats(GEngineStats.STATS_Game_SpawningCycles));
+#ifdef __IOS__
+	FIOSPlayerRestartScope IOSRestart( SpawnClass && IOSIsLocalPlayerRestart( this, Stack ) );
+#endif
 	// Spawn and return actor.
 	AActor* Spawned = SpawnClass ? GetLevel()->SpawnActor
 	(
