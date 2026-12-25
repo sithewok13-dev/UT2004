@@ -293,26 +293,82 @@ static UBOOL RenderTileIcon( FRenderInterface* RI, UMaterial* Material, const FI
 	return Drawn && IOSReadRenderTarget( RI, &Target, &Pixels(0) ) && CutIcon( Pixels, W, H, Cut, CW, CH );
 }
 
+// The wheels' icons drawn so far: a weapon's by its class's path name (the same in every level,
+// unlike the class's address), a taunt's by its character and move. Each drawing reads the
+// picture back from the GPU and waits for it, and the overlay asks for every weapon's icon again
+// whenever the list changes (a pickup, a throw, a new body), though the pictures are the same as
+// before. W 0: nothing came out (the slice shows its name).
+struct FIOSIcon
+{
+	TArray<BYTE> Pixels;
+	INT W, H;
+};
+static TMap<FString,FIOSIcon> GIconCache;
+
+// An icon drawn, kept for the next time it is asked for.
+static void CacheIcon( const FString& Key, const BYTE* Pixels, INT W, INT H )
+{
+	// Bounded (128 x 128 at most an icon): a long session of mods' weapons and characters.
+	if( GIconCache.Num() >= 64 )
+		GIconCache.Empty();
+	FIOSIcon Icon;
+	Icon.W = Pixels ? W : 0;
+	Icon.H = Pixels ? H : 0;
+	if( Pixels )
+	{
+		Icon.Pixels.Add( W * H * 4 );
+		appMemcpy( &Icon.Pixels(0), Pixels, W * H * 4 );
+	}
+	GIconCache.Set( Key, Icon );
+}
+
+// A cached icon given to the overlay's slot; 0 if there is none for the key.
+static UBOOL GiveCachedIcon( INT Slot, const FString& Key )
+{
+	FIOSIcon* Icon = GIconCache.Find( Key );
+	if( !Icon )
+		return 0;
+	if( Icon->W > 0 && Icon->Pixels.Num() )
+		IOSTouch_SetWeaponIcon( Slot, &Icon->Pixels(0), Icon->W, Icon->H );
+	else
+		IOSTouch_SetWeaponIcon( Slot, NULL, 0, 0 );
+	return 1;
+}
+
 // The weapon wheel's icons: each weapon's HUD picture (its IconMaterial within IconCoords, the
-// weapon bar's art), drawn into a render target so any texture format comes out as RGBA.
+// weapon bar's art), drawn into a render target so any texture format comes out as RGBA. Ones
+// drawn before come from the cache; at most two new ones are drawn a frame, the rest stay wanted
+// for the next frames, so a new set of weapons is not a row of GPU waits in one frame.
 static void RenderWeaponIcons( FRenderInterface* RI )
 {
 	DWORD Wanted = GWeaponIconsWanted;
 	GWeaponIconsWanted = 0;
+	INT Drawn = 0;
 	for( INT i=0; i<IOSTOUCH_WPN_MAX; i++ )
 	{
 		if( !(Wanted & (1u << i)) )
 			continue;
+		FString Key = GWheelClasses[i] ? FString::Printf( TEXT("W:%s"), GWheelClasses[i]->GetPathName() ) : FString();
+		if( Key.Len() && GiveCachedIcon( i, Key ) )
+			continue;
+		if( Drawn >= 2 )
+		{
+			GWeaponIconsWanted |= 1u << i;
+			continue;
+		}
+		Drawn++;
 		AInventory* Default = GWheelClasses[i] ? Cast<AInventory>( GWheelClasses[i]->GetDefaultObject() ) : NULL;
 		UMaterial* Material = Default ? Default->IconMaterial : NULL;
 		FIntBox Box = Default ? Default->IconCoords : FIntBox();
-		INT BoxW = Abs( Box.X2 - Box.X1 ), BoxH = Abs( Box.Y2 - Box.Y1 );
 		TArray<BYTE> Cut;
 		INT CW, CH;
-		if( RenderTileIcon( RI, Material, Box, Cut, CW, CH ) )
+		UBOOL Made = RenderTileIcon( RI, Material, Box, Cut, CW, CH );
+		if( Made )
 			IOSTouch_SetWeaponIcon( i, &Cut(0), CW, CH );
 		else
 			IOSTouch_SetWeaponIcon( i, NULL, 0, 0 );
+		if( Key.Len() )
+			CacheIcon( Key, Made ? &Cut(0) : NULL, CW, CH );
 	}
 }
 
@@ -368,6 +424,19 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 	INT Taunt = 0;
 	while( Taunt < 31 && !(GTauntIconsWanted & (1u << Taunt)) )
 		Taunt++;
+	// The same character's same move drawn before: from the cache, no frames drawn. (Keyed by the
+	// player's mesh and first skin too: a move Subversa hasn't got is drawn with them.) The key is
+	// made as a taunt starts and kept for the cache at its end, not printed on each of its frames.
+	static FString TauntKey;
+	if( Taunt != TauntNow )
+		TauntKey = FString::Printf( TEXT("T:%s:%s:%s:%i"), *GTauntAnims[Taunt], Pawn->Mesh->GetPathName(),
+			Pawn->Skins.Num() && Pawn->Skins(0) ? Pawn->Skins(0)->GetPathName() : TEXT(""), appRound( Pawn->CollisionHeight ) );
+	if( Taunt != TauntNow && GiveCachedIcon( IOSTOUCH_WPN_MAX + Taunt, TauntKey ) )
+	{
+		GTauntIconsWanted &= ~(1u << Taunt);
+		TauntNow = -1;
+		return;
+	}
 	if( Taunt != TauntNow )
 	{
 		TauntNow = Taunt;
@@ -497,6 +566,7 @@ extern "C" void IOSRenderTauntIcons( UViewport* Viewport, FRenderInterface* RI )
 			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + Taunt, &TauntBest(0), TauntBestW, TauntBestH );
 		else
 			IOSTouch_SetWeaponIcon( IOSTOUCH_WPN_MAX + Taunt, NULL, 0, 0 );
+		CacheIcon( TauntKey, TauntBestScore >= 0 ? &TauntBest(0) : NULL, TauntBestW, TauntBestH );
 		GTauntIconsWanted &= ~(1u << Taunt);
 		TauntNow = -1;
 	}
@@ -705,9 +775,49 @@ static void TapKey( USDLViewport* Viewport, EInputKey Key )
 	goes off.
 -----------------------------------------------------------------------------*/
 
+// Which level the game is in, as a count bumped on each change. A map change's garbage collection
+// frees the old level's actors (its LevelInfo, PlayerController, pawns, HUD) and the new level's
+// can come back at the same addresses (the same map started again), so a pointer alone does not
+// tell a new level from the old one. A level's TimeSeconds only grows: going back is a new level.
+static INT GLevelEpoch = 0;
+
+static void UpdateLevelEpoch( APlayerController* PC )
+{
+	static ALevelInfo* Seen = NULL;
+	static FLOAT SeenTime = 0.f;
+	ALevelInfo* Level = PC ? PC->Level : NULL;
+	FLOAT Time = Level ? Level->TimeSeconds : 0.f;
+	if( Level != Seen || Time < SeenTime )
+		GLevelEpoch++;
+	Seen = Level;
+	SeenTime = Time;
+}
+
+// A shadow projector's (ShadowProjector, a script class) shadow material and whether the
+// projector itself wants a blob (what InitShadow gives the material each time it takes one from
+// the level's pool); NULL for any other actor.
+static UShadowBitmapMaterial* ProjectorShadow( AActor* Actor, UBOOL* WantsBlob )
+{
+	static UClass* Projector = NULL;
+	static UObjectProperty* Texture = NULL;
+	static UBoolProperty* Blob = NULL;
+	static UBOOL Looked = 0;
+	if( !Looked )
+	{
+		Looked = 1;
+		Projector = FindObject<UClass>( ANY_PACKAGE, TEXT("ShadowProjector") );
+		Texture = Projector ? FindField<UObjectProperty>( Projector, TEXT("ShadowTexture") ) : NULL;
+		Blob = Projector ? FindField<UBoolProperty>( Projector, TEXT("bBlobShadow") ) : NULL;
+	}
+	if( !Texture || !Blob || !Actor || Actor->bDeleteMe || !Actor->IsA( Projector ) )
+		return NULL;
+	*WantsBlob = (*(BITFIELD*)((BYTE*)Actor + Blob->Offset) & Blob->BitMask) != 0;
+	return Cast<UShadowBitmapMaterial>( *(UObject**)((BYTE*)Actor + Texture->Offset) );
+}
+
 extern "C" { extern FLOAT GIOSDrawDistanceScale; extern INT GIOSDecoThin; }
-static TArray<UShadowBitmapMaterial*> GPerfBlobbed;	// shadows PERF made blobs
-static ALevelInfo* GPerfLevel = NULL;				// the level whose detail mode PERF lowered
+static UBOOL GPerfShadows = 0;		// PERF made shadows blobs (in this level)
+static INT GPerfDetailEpoch = -1;	// the level whose detail mode PERF lowered (GLevelEpoch)
 static BYTE GPerfSavedDetail = 0;
 
 static void ApplyPerf( APlayerController* PC )
@@ -719,48 +829,62 @@ static void ApplyPerf( APlayerController* PC )
 	GIOSDrawDistanceScale = PerfLevel >= 3 ? 0.5f : PerfLevel == 2 ? 0.65f : 1.f;
 	GIOSDecoThin = PerfLevel >= 3 ? 2 : PerfLevel == 2 ? 1 : 0;
 
-	// Shadows: new characters' too, so looked for again each second.
-	static DOUBLE NextScan = 0.0;
-	if( On && appSeconds() >= NextScan )
+	// Shadows: the level's shadow projectors looked through each frame, so a new body's shadow (a
+	// new projector, or a pooled material InitShadow has just set back to the projector's own
+	// choice) is a blob from its first frame or so. The level's actors only: a walk of every object
+	// once a second was a spike on the frame, and left new shadows whole for up to the second. The
+	// walk is every fourth frame (and the frame PERF comes on), so it isn't a cost on each frame of
+	// the setting meant to save frame time; a new shadow is whole for three frames at most.
+	ULevel* XLevel = PC ? PC->GetLevel() : NULL;
+	static INT PerfScanFrame = 0;
+	PerfScanFrame = (PerfScanFrame + 1) & 3;
+	if( On && XLevel )
 	{
-		NextScan = appSeconds() + 1.0;
-		for( TObjectIterator<UShadowBitmapMaterial> It; It; ++It )
-			if( !It->bBlobShadow && !It->Invalid )
+		for( INT i=0; (PerfScanFrame == 0 || !GPerfShadows) && i<XLevel->Actors.Num(); i++ )
+		{
+			UBOOL WantsBlob = 0;
+			UShadowBitmapMaterial* Shadow = ProjectorShadow( XLevel->Actors(i), &WantsBlob );
+			if( Shadow && !Shadow->bBlobShadow && !Shadow->Invalid )
 			{
-				It->bBlobShadow = 1;
-				It->Dirty = 1;
-				GPerfBlobbed.AddUniqueItem( *It );
+				Shadow->bBlobShadow = 1;
+				Shadow->Dirty = 1;
 			}
+		}
+		GPerfShadows = 1;
 	}
-	else if( !On && GPerfBlobbed.Num() )
+	else if( !On && GPerfShadows )
 	{
-		// Only the ones still there (a level change frees them).
-		for( TObjectIterator<UShadowBitmapMaterial> It; It; ++It )
-			if( GPerfBlobbed.FindItemIndex( *It ) != INDEX_NONE )
+		// Each live projector's material back to what the projector itself wants (nothing else
+		// sets a shadow material's bBlobShadow); no pointers kept, the next level's pool is new.
+		for( INT i=0; XLevel && i<XLevel->Actors.Num(); i++ )
+		{
+			UBOOL WantsBlob = 0;
+			UShadowBitmapMaterial* Shadow = ProjectorShadow( XLevel->Actors(i), &WantsBlob );
+			if( Shadow && !Shadow->Invalid && (Shadow->bBlobShadow != 0) != (WantsBlob != 0) )
 			{
-				It->bBlobShadow = 0;
-				It->Dirty = 1;
+				Shadow->bBlobShadow = WantsBlob;
+				Shadow->Dirty = 1;
 			}
-		GPerfBlobbed.Empty();
-		NextScan = 0.0;
+		}
+		GPerfShadows = 0;
 	}
 
 	// Detail mode (0: Low). A new level starts from the player's own setting.
 	ALevelInfo* Level = PC ? PC->Level : NULL;
 	if( On && Level )
 	{
-		if( GPerfLevel != Level )
+		if( GPerfDetailEpoch != GLevelEpoch )
 		{
-			GPerfLevel = Level;
+			GPerfDetailEpoch = GLevelEpoch;
 			GPerfSavedDetail = Level->DetailMode;
 		}
 		Level->DetailMode = 0;
 	}
-	else if( !On && GPerfLevel )
+	else if( !On && GPerfDetailEpoch != -1 )
 	{
-		if( GPerfLevel == Level )
+		if( GPerfDetailEpoch == GLevelEpoch && Level )
 			Level->DetailMode = GPerfSavedDetail;
-		GPerfLevel = NULL;
+		GPerfDetailEpoch = -1;
 	}
 }
 
@@ -773,9 +897,18 @@ static UBOOL IsA_Named( UObject* Obj, const FName& Name )
 	return 0;
 }
 
+// Whether the player stands where a seat is got into from: Vehicle.FindEntryVehicle's
+// Location + (EntryPosition >> Rotation), within EntryRadius. Onslaught's weapon seats turn
+// their offset with the vehicle they are on (its Rotation).
+static UBOOL InEntrySpot( APawn* P, AVehicle* Seat, const FRotator& Rotation )
+{
+	FVector Spot = Seat->Location + Seat->EntryPosition.TransformVectorBy( GMath.UnitCoords * Rotation );
+	return (P->Location - Spot).SizeSquared() < Seat->EntryRadius * Seat->EntryRadius;
+}
+
 // What USE would do (IOSTouchHud.iUseKind): 2 leave the vehicle the player drives; 3 use, in
 // Assault, offline or online (its objectives are used), or standing in a UseTrigger; 1 get into a
-// vehicle near enough (within its EntryRadius, looked for four times a second); 0 nothing.
+// vehicle (looked for four times a second); 0 nothing.
 static INT UseKind( APlayerController* PC )
 {
 	APawn* P = PC->Pawn;
@@ -795,15 +928,54 @@ static INT UseKind( APlayerController* PC )
 	{
 		Next = appSeconds() + 0.25;
 		Near = 0;
-		ULevel* L = P->GetLevel();
-		for( INT i=0; L && i<L->Actors.Num() && !Near; i++ )
+		// As the game's USE decides it (PlayerController.ServerUse: FindEntryVehicle, then
+		// TryToDrive), so ENTER only shows where USE gets in. TryToDrive refuses a crouching player.
+		ULevel* L = P->bIsCrouched ? NULL : P->GetLevel();
+		static const FName WeaponPawnClass( TEXT("ONSWeaponPawn") );
+		APlayerReplicationInfo* PRI = PC->PlayerReplicationInfo;
+		const INT Team = PRI && PRI->Team ? PRI->Team->TeamIndex : 255;
+		// The vehicles, and apart from them Onslaught's weapon seats, each found on its vehicle by
+		// VehicleBase (the vehicle's WeaponPawns list isn't replicated, so online it is empty). A
+		// weapon pawn with no VehicleBase is a turret standing on its own (ONSStationaryWeaponPawn,
+		// the power core's and node's ONSManualGunPawn), got into like a vehicle.
+		TArray<AVehicle*> Vehicles, Seats;
+		for( INT i=0; L && i<L->Actors.Num(); i++ )
 		{
 			AVehicle* V = Cast<AVehicle>( L->Actors(i) );
-			if( !V || V->bDeleteMe || V->Health <= 0 )
+			if( !V || V->bDeleteMe )
 				continue;
-			const FLOAT R = V->EntryRadius + P->CollisionRadius + 40.f;
-			if( (V->Location - P->Location).SizeSquared() <= R * R )
-				Near = 1;
+			if( IsA_Named( V, WeaponPawnClass ) && V->GetVehicleBase() )
+				Seats.AddItem( V );
+			else if( V->Health > 0 && !V->bNonHumanControl )
+				Vehicles.AddItem( V );
+		}
+		for( INT v=0; v<Vehicles.Num() && !Near; v++ )
+		{
+			AVehicle* V = Vehicles(v);
+			// Onslaught's vehicles are got into from the driver's spot or any weapon seat's.
+			UBOOL InReach = InEntrySpot( P, V, V->Rotation ), SeatTaken = 0, SeatFree = 0;
+			for( INT s=0; s<Seats.Num(); s++ )
+			{
+				AVehicle* Seat = Seats(s);
+				if( Seat->GetVehicleBase() != V )
+					continue;
+				if( InEntrySpot( P, Seat, V->Rotation ) )
+					InReach = 1;
+				if( Seat->Driver )
+					SeatTaken = 1;
+				else if( !Seat->bNonHumanControl && Seat->Team == Team )
+					SeatFree = 1;
+			}
+			if( !InReach )
+				continue;
+			if( !V->Driver )
+				// Not one locked to another team, nor (ONSVehicle.TryToDrive) another team's with
+				// someone in a turret.
+				Near = !(V->Team != Team && (V->bTeamLocked || SeatTaken));
+			else
+				// Driven: a free weapon seat of the player's team (ONSWeaponPawn.TryToDrive); any
+				// other vehicle with a driver can't be got into.
+				Near = SeatFree;
 		}
 	}
 	return Near ? 1 : 0;
@@ -817,22 +989,51 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	static UBOOL WasNext = 0, WasPrev = 0;
 	static INT LastPick = -1, UseFrames = 0;
 
+	// A new level: the icons wanted were for the old level's weapons (their classes may be gone).
+	static INT IconsEpoch = -1;
+	UpdateLevelEpoch( Actor );
+	if( IconsEpoch != GLevelEpoch )
+	{
+		IconsEpoch = GLevelEpoch;
+		GWeaponIconsWanted = GTauntIconsWanted = 0;
+		TauntNow = -1;
+	}
+
 	ApplyPerf( Actor );
 
 	// The HUD's opacity: the slider in the tray HUD's panel (the overlay keeps it) sets the game
-	// HUD's own HudOpacity (0..255, what Settings > HUD sets), on each change and on each new HUD.
-	if( Actor && Actor->myHUD )
+	// HUD's own HudOpacity (0..255, what Settings > HUD sets), only when the player moves it. The
+	// game's setting is the one kept (User.ini's [Engine.HUD], every HUD class's default, so the
+	// next level's HUD has it too); the overlay's value as the game started is only noted, so a
+	// value chosen in Settings > HUD stays until the slider is moved again.
 	{
-		static AHUD* OpacityHUD = NULL;
-		static FLOAT OpacitySet = -1.f;
+		static FLOAT OpacitySeen = -1.f;
+		static UBOOL OpacityToKeep = 0;
+		static DOUBLE OpacityChanged = 0.0;
 		IOSTouchHudLayout HudLook;
 		IOSTouch_GetHudLayout( &HudLook );
 		const FLOAT Want = Clamp( HudLook.fAlpha, 0.f, 1.f ) * 255.f;
-		if( Actor->myHUD != OpacityHUD || Want != OpacitySet )
+		if( OpacitySeen < 0.f )
+			OpacitySeen = Want;
+		else if( Want != OpacitySeen )
 		{
-			OpacityHUD = Actor->myHUD;
-			OpacitySet = Want;
-			Actor->myHUD->HudOpacity = Want;
+			OpacitySeen = Want;
+			OpacityToKeep = 1;
+			OpacityChanged = appSeconds();
+			if( Actor && Actor->myHUD )
+				Actor->myHUD->HudOpacity = Want;
+		}
+		// Kept once the slider has rested a moment (a drag changes it every frame, and this
+		// looks through every class).
+		if( OpacityToKeep && appSeconds() - OpacityChanged > 0.5 )
+		{
+			OpacityToKeep = 0;
+			GConfig->SetFloat( TEXT("Engine.HUD"), TEXT("HudOpacity"), Want, TEXT("User") );
+			for( TObjectIterator<UClass> It; It; ++It )
+				if( It->IsChildOf( AHUD::StaticClass() ) )
+					((AHUD*)It->GetDefaultObject())->HudOpacity = Want;
+			if( Actor && Actor->myHUD )
+				Actor->myHUD->HudOpacity = Want;
 		}
 	}
 
@@ -879,12 +1080,13 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 
 	// The messages along the top ("You killed ...", sprees, combos, the countdown: a LocalMessage's
 	// PosY under 0.3) a little lower, under the touch controls' top row; their classes load as
-	// they are needed, so each level is looked through once.
-	static ALevelInfo* MessagesShiftedFor = NULL;
+	// they are needed, so each level is looked through once (GLevelEpoch: a new level can reuse the
+	// old one's address).
+	static INT MessagesShiftedFor = -1;
 	static TArray<UClass*> MessagesShifted;
-	if( PC && PC->Level != MessagesShiftedFor )
+	if( PC && GLevelEpoch != MessagesShiftedFor )
 	{
-		MessagesShiftedFor = PC->Level;
+		MessagesShiftedFor = GLevelEpoch;
 		static UClass* LocalMessage = FindObject<UClass>( ANY_PACKAGE, TEXT("LocalMessage") );
 		UFloatProperty* PosY = LocalMessage ? FindField<UFloatProperty>( LocalMessage, TEXT("PosY") ) : NULL;
 		if( PosY )
@@ -998,7 +1200,10 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY );
 
 	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
+	// A new body: another pawn, or the same address in a new level (GLevelEpoch); CheatPawn is
+	// cleared while the player has no body (dead, between levels), so the next body is new too.
 	static APawn* CheatPawn = NULL;
+	static INT CheatEpoch = -1;
 	if( PC && Hud.bCheatAllowed )
 	{
 		if( Requests & (IOSTOUCH_REQ_CHEATON | IOSTOUCH_REQ_CHEATOFF) )
@@ -1010,9 +1215,8 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 			if( Godlike )
 				Client->Engine->Audio->PlaySound( PC, PC->GetIndex() * 16 + SLOT_Talk * 2, Godlike, PC->Location, 1.f, 100000.f, 1.f, SF_No3D, 0.f );
 		}
-		else if( IOSTouch_CheatOn() && PC->Pawn && PC->Pawn != CheatPawn )
+		else if( IOSTouch_CheatOn() && PC->Pawn && (PC->Pawn != CheatPawn || CheatEpoch != GLevelEpoch) )
 			ApplyMainCheat( this, PC, 1 );
-		CheatPawn = IOSTouch_CheatOn() ? PC->Pawn : NULL;
 		// Ammo kept full: AllAmmo tops most weapons up to 999 but skips the Redeemer (its
 		// SuperMaxOutAmmo does nothing), and what is fired runs down.
 		if( IOSTouch_CheatOn() && IsCharacter( PC->Pawn ) )
@@ -1039,6 +1243,17 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	}
 	else if( Requests & IOSTOUCH_REQ_CHEATROW )
 		IOSTouch_TakeCheatRows();
+	// Kept while the game is only paused or in a menu (the cheat isn't allowed then, but the body is
+	// the same, so coming back mustn't hand out LOADED again); dropped once the body is gone or the
+	// cheat is off. CheatEpoch is the level CheatPawn was noted in, so a body at the same address in
+	// a new level is still new.
+	if( !PC || !PC->Pawn || !IOSTouch_CheatOn() )
+		CheatPawn = NULL;
+	else if( Hud.bCheatAllowed )
+	{
+		CheatPawn = PC->Pawn;
+		CheatEpoch = GLevelEpoch;
+	}
 
 	if( Requests & IOSTOUCH_REQ_MENU )
 		TapKey( this, IK_Escape );
