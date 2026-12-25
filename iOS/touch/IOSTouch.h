@@ -189,8 +189,13 @@ typedef struct IOSTouchHudLayout {
   float fMsgTop;       /* the game's pickup messages start here (of the height): below the top-left buttons */
   float fMsgLeft;      /* ...lined up with NEXT WPN's left edge (of the width) */
   float fBarScale;     /* CLASSIC SPLIT / STRIP: the status bar's size (1 normal, smaller for SIZE small) */
+  int ctResets;        /* (UT2004) how many times the HUD panel was reset (a reset to the value it
+                          already had still counts) */
 } IOSTouchHudLayout;
 void IOSTouch_GetHudLayout(IOSTouchHudLayout *pLayout);
+/* (UT2004) The game's own HUD opacity (Settings > HUD), 0..1: the HUD panel's slider starts
+   from it, so the two agree. Kept. */
+void IOSTouch_SetHudOpacityFromGame(float k);
 /* The frame rate asked for in the tray (FPS held): 60 or 120. The screen is
    asked for it. */
 int IOSTouch_MaxFps(void);

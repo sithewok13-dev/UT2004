@@ -694,6 +694,16 @@ static void IOSTouch_SetHudOpacity(float k, int bSave)
   if (bSave) IOSTouch_SaveHudPrefs();
 }
 
+// (UT2004) The game's HUD opacity as it starts (User.ini, Settings > HUD): the slider shows it
+void IOSTouch_SetHudOpacityFromGame(float k)
+{
+  IOSTouch_SetHudOpacity(k, 1);
+}
+
+// The HUD panel's resets (each a thump: the view's; the game side counts them too, so a reset
+// to the value the slider already had still reaches the game's HUD)
+static int _ctHudResets = 0;
+
 // Where the pills go on a W x H point screen with these safe-area insets
 // (points): their top and bottom, and the outer edges of SPLIT's two
 static void IOSTouch_PillGeometry(double W, double H, double inLeft, double inTop, double inRight, double inBottom,
@@ -1101,6 +1111,7 @@ void IOSTouch_GetHudLayout(IOSTouchHudLayout *p)
   p->iStyle = _iHudStyle;
   p->bFace = _bHudFace;
   p->fAlpha = _fHudOpacity;
+  p->ctResets = _ctHudResets;
   if (_fPillW <= 0.0 || _fPillScreenH <= 0.0) {
     p->fPillH = (float)(IOSTOUCH_PILL_H / IOSTOUCH_PILL_REF_H);
     p->fPillBottom = (float)(1.0 - IOSTOUCH_PILL_BOTTOM / IOSTOUCH_PILL_REF_H);
@@ -1256,7 +1267,6 @@ static float IOSTouch_OpacityStep(float k)
 // The HUD's panel's taps (the view's buttons, the rig's commands): a choice
 // in a row (LOOK: _aiHudLooks' index; SIZE: 0 small, 1 medium, 2
 // large; FACE: 0 on, 1 off), kept at once; the layout follows (its key)
-static int _ctHudResets = 0; // (each a thump: the view's)
 static void IOSTouch_Message(const char *str);
 static void IOSTouch_HudPick(int row, int choice)
 {

@@ -401,7 +401,10 @@ jobs:
       #   drops the ios-latest entry; a prerelease (a '-' in its tag) is not added;
       # - a push adds its ios-latest build only while no numbered release is out. Once one is out,
       #   a push removes any ios-latest entry still there (the release run's own update failed, or
-      #   the release was made by hand), since its file is replaced by every push. Whether one is
+      #   the release was made by hand), since its file is replaced by every push. If that would
+      #   leave no entry at all, the source is left as it is with a warning: the numbered
+      #   release's entry has to be added first (re-run its release run, or run the script with
+      #   --tag and --ipa for a release made by hand). Whether one is
       #   out is asked on each try, right before the source is changed, so a release run that
       #   finished while this run built is seen.
       # The release is out already when this step runs. If the step fails, the run fails, so a stale

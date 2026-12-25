@@ -1012,12 +1012,25 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 		static DOUBLE OpacityChanged = 0.0;
 		IOSTouchHudLayout HudLook;
 		IOSTouch_GetHudLayout( &HudLook );
-		const FLOAT Want = Clamp( HudLook.fAlpha, 0.f, 1.f ) * 255.f;
+		static INT ResetsSeen = -1;
+		FLOAT Want = Clamp( HudLook.fAlpha, 0.f, 1.f ) * 255.f;
 		if( OpacitySeen < 0.f )
-			OpacitySeen = Want;
-		else if( Want != OpacitySeen )
 		{
+			// The first HUD: the slider starts from the game's own value, so the two agree.
+			if( Actor && Actor->myHUD )
+			{
+				IOSTouch_SetHudOpacityFromGame( Clamp( Actor->myHUD->HudOpacity / 255.f, 0.f, 1.f ) );
+				IOSTouch_GetHudLayout( &HudLook );
+				Want = Clamp( HudLook.fAlpha, 0.f, 1.f ) * 255.f;
+				OpacitySeen = Want;
+				ResetsSeen = HudLook.ctResets;
+			}
+		}
+		else if( Want != OpacitySeen || HudLook.ctResets != ResetsSeen )
+		{
+			// Moved, or reset (a reset to the value the slider already had must still reach the HUD).
 			OpacitySeen = Want;
+			ResetsSeen = HudLook.ctResets;
 			OpacityToKeep = 1;
 			OpacityChanged = appSeconds();
 			if( Actor && Actor->myHUD )

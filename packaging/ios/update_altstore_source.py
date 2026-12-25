@@ -228,8 +228,12 @@ def drop_latest(path):
         if not kept:
             # The numbered release's own entry is missing too (its run's update failed): only a
             # re-run of that release run can add it
-            raise SystemExit(f"{app.get('bundleIdentifier')}: only ios-latest entries, none would be left;"
-                             " re-run the numbered release's run to add its entry")
+            # Left as it is with a warning, not an error: failing here would fail every later push
+            # run, and a release made by hand has no run to re-run.
+            print(f"::warning::{app.get('bundleIdentifier')}: only ios-latest entries, none would be left;"
+                  " left as it is. Re-run the numbered release's run (or, for a release made by hand,"
+                  " run this script with --tag and --ipa) to add its entry")
+            continue
         dropped += len(versions) - len(kept)
         app["versions"] = kept
         update_top(app)
