@@ -141,10 +141,12 @@ The controls show only while you play. In the game's menus you tap things direct
 5. Updating with the same tool and Apple ID keeps the game files and your settings.
 6. Your settings and ladder progress are in **On My iPhone > UT2004 > UT2004 > System**. Copy that folder somewhere safe before you delete or reinstall the app.
 
-Found a bug? Please report it here, not to K-Adam's UT2004 Modernized project, and say you're on **ios-v0.1** (the app's version number reads 3369; hold MENU and the line under the tray says *v0.1* and the build). UT2004.log, in that System folder, helps too: https://github.com/sithewok13-dev/ut2004-builder/issues
+**Found a bug?** Please report it at https://github.com/sithewok13-dev/ut2004-builder/issues, not to K-Adam's UT2004 Modernized project, and say you're on **ios-v0.1** (the app's version number reads 3369; hold MENU and the line under the tray says *v0.1* and the build). UT2004.log, in that System folder, helps too.
 
 ---
 
 Thank you to K-Adam for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this port is built on, to OldUnreal and the [Internet Archive](https://archive.org/details/ut2004-3369) for the free game download, and to Epic Games and Digital Extremes for the game.
+
 UT2004's original code and content belong to Epic Games. The files this port added are under the [Mozilla Public License 2.0](https://github.com/sithewok13-dev/UT2004/blob/claude/adoring-davinci-ieg32j/LICENSE). Third-party libraries keep their own licences ([NOTICE.md](https://github.com/sithewok13-dev/UT2004/blob/claude/adoring-davinci-ieg32j/NOTICE.md)).
+
 This is a fan project, not affiliated with or endorsed by Epic Games. See K-Adam's [ownership and takedown note](https://github.com/K-Adam/UT2004#ownership).
