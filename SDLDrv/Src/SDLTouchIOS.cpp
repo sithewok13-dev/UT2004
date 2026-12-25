@@ -319,7 +319,7 @@ static void CacheIcon( const FString& Key, const BYTE* Pixels, INT W, INT H )
 		Icon.Pixels.Add( W * H * 4 );
 		appMemcpy( &Icon.Pixels(0), Pixels, W * H * 4 );
 	}
-	GIconCache.Set( Key, Icon );
+	GIconCache.Set( *Key, Icon );
 }
 
 // A cached icon given to the overlay's slot; 0 if there is none for the key.
