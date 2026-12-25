@@ -6,10 +6,6 @@
 ============================================================================*/
 
 #include "UnIpDrv.h"
-#ifdef __IOS__
-#include <ifaddrs.h>
-#include <net/if.h>
-#endif
 
 /*-----------------------------------------------------------------------------
 	FServerQueryLink
@@ -81,43 +77,14 @@ class FServerQueryLink : public FUdpLink
 	// Network permission. Answers come back as from a broadcast (OnReceivedData).
 	void AskEachLocalHost( DWORD Port, BYTE Command )
 	{
-		struct ifaddrs* List = NULL;
-		if( getifaddrs( &List ) != 0 )
-			return;
-		INT Sent = 0;
-		for( struct ifaddrs* If = List; If; If = If->ifa_next )
-		{
-			if( !If->ifa_addr || !If->ifa_netmask || If->ifa_addr->sa_family != AF_INET )
-				continue;
-			if( (If->ifa_flags & (IFF_UP|IFF_LOOPBACK|IFF_POINTOPOINT)) != IFF_UP )
-				continue;
-			DWORD Own  = ntohl( ((struct sockaddr_in*)If->ifa_addr)->sin_addr.s_addr );
-			DWORD Mask = ntohl( ((struct sockaddr_in*)If->ifa_netmask)->sin_addr.s_addr );
-			if( Mask < 0xFFFFFC00 )
-				Mask = 0xFFFFFC00; // a big subnet: the 1024 addresses round the phone's
-			DWORD Net = Own & Mask;
-			for( DWORD Host = 1; Host < (~Mask); Host++ )
-			{
-				FIpAddr To;
-				To.Addr = Net | Host;
-				To.Port = Port;
-				if( To.Addr == Own )
-					continue;
-				FArchiveUdpWriter Ar( this, To );
-				BYTE C = Command;
-				Ar << C;
-				Ar.Flush();
-				if( Command == 3 )
-				{
-					C = 0;
-					Ar << C;
-					Ar.Flush();
-				}
-				Sent++;
-			}
-		}
-		freeifaddrs( List );
-		debugf( TEXT("(iOS) LAN search: asked %i addresses on this WiFi, port %i"), Sent, (INT)Port );
+		// The query is written once and sent with raw sendto calls (see
+		// SendToEachLocalHost), so one sweep logs one line, not one per failure.
+		FArchivePacket Ar;
+		BYTE C = Command;
+		Ar << C;
+		Ar.Flush();
+		FLocalSubnetSend Result = SendToEachLocalHost( SocketData.Socket, Port, &Ar.Packet(0), Ar.Packet.Num() );
+		LogLocalSubnetSend( TEXT("LAN search"), Port, Result );
 	}
 #endif
 public:

@@ -101,6 +101,14 @@ class FServerLANInterface : public FServerQueryInterface
 public:
 	FServerLANInterface( INT Port, class FMasterServerUplinkLink* InUplink, FServerQueryInterface* InReplyInterface );
 	virtual void OnReceivedData( FIpAddr SrcAddr, BYTE* Data, INT Count );
+#ifdef __IOS__
+	// (iOS) Sends the beacon again every few seconds while the server runs.
+	void PollBeacon();
+private:
+	void SendBeacon();
+	DOUBLE NextBeaconTime;
+	INT LastBeaconSent;
+#endif
 };
 
 
@@ -131,6 +139,11 @@ class FMasterServerUplinkLink
 	AMasterServerUplink*		Actor;
 	TArray<FMasterConnection*>	Connections;
 	DOUBLE						LastRefreshTime;
+#ifdef __IOS__
+	// (iOS) The host's LAN address goes once to the local player, who can only be told after the map has loaded.
+	UBOOL						AddressShown;
+	void						ShowHostAddress();
+#endif
 
 	friend class FServerQueryInterface;
 	friend class FServerLANInterface;
@@ -142,6 +155,9 @@ public:
 	,	GameHeartbeat(NULL)
 	,	GSQueryHeartbeat(NULL)
 	,	Actor(InActor)
+#ifdef __IOS__
+	,	AddressShown(0)
+#endif
 	{
 		guard(FMasterServerUplinkLink::FMasterServerUplinkLink)
 
@@ -162,6 +178,21 @@ public:
 
         if (Actor->LANServerPort >= 0)
 		    LANInterface = new FServerLANInterface( Actor->LANServerPort, this, QueryInterface );
+
+#ifdef __IOS__
+		// The address that other devices type into Open IP. The local player
+		// isn't spawned yet, so Poll shows it to them later.
+		DWORD Own = GetLocalLanAddress();
+		if( Own )
+		{
+			FIpAddr Host;
+			Host.Addr = Own;
+			Host.Port = NetDriver->GetSocketData().Port;
+			debugf( TEXT("(iOS) Hosting on %s"), *Host.GetString(1) );
+		}
+		else
+			debugf( TEXT("(iOS) Hosting, but this phone has no WiFi or Personal Hotspot address") );
+#endif
 
 		unguard;
 	}
@@ -771,6 +802,12 @@ UBOOL FMasterServerUplinkLink::Poll( INT WaitTime )
 		LANInterface->Poll();
 	if( QueryInterface )
 		QueryInterface->Poll();
+#ifdef __IOS__
+	if( LANInterface )
+		LANInterface->PollBeacon();
+	if( !AddressShown && !WebRtcOnly() )
+		ShowHostAddress();
+#endif
 
 	UBOOL Failed = 0;
 	for( INT i=0; i<Connections.Num(); i++ )
@@ -871,6 +908,41 @@ void FMasterServerUplinkLink::CheckRefresh()
 	}
 	unguard;
 }
+
+#ifdef __IOS__
+void FMasterServerUplinkLink::ShowHostAddress()
+{
+	guard(FMasterServerUplinkLink::ShowHostAddress);
+	if( !Actor->Level || Actor->Level->NetMode != NM_ListenServer )
+	{
+		AddressShown = 1;
+		return;
+	}
+	// Wait for the local player and their HUD, or the message is lost.
+	APlayerController* Local = NULL;
+	for( AController* C = Actor->Level->ControllerList; C; C = C->nextController )
+	{
+		APlayerController* PC = Cast<APlayerController>( C );
+		if( PC && PC->myHUD && Cast<UViewport>( PC->Player ) )
+		{
+			Local = PC;
+			break;
+		}
+	}
+	if( !Local )
+		return;
+	AddressShown = 1;
+	DWORD Own = GetLocalLanAddress();
+	if( !Own )
+		return;
+	// The netdriver's bound port, which bindnextport may have moved off the URL's.
+	FIpAddr Host;
+	Host.Addr = Own;
+	Host.Port = Cast<UTcpNetDriver>( Actor->XLevel->NetDriver )->GetSocketData().Port;
+	Local->eventClientMessage( FString::Printf( TEXT("Hosting on %s (Open IP on other devices on this WiFi)"), *Host.GetString(1) ), NAME_None );
+	unguard;
+}
+#endif
 
 UBOOL FMasterServerUplinkLink::SendStatLine( const TCHAR* StatLine )
 {
@@ -1005,7 +1077,56 @@ FServerLANInterface::FServerLANInterface( INT InPort, class FMasterServerUplinkL
     	FArchiveUdpWriter ArSend( ReplyInterface, Addr );
     	SendPing( ArSend );
     }
+#ifdef __IOS__
+	// iOS drops that broadcast without the multicast entitlement, and a phone
+	// never receives the broadcast search of a PC either, so the host also
+	// sends its ping reply to each address of its WiFi subnets. A browser takes
+	// an unasked ping reply on LANPort as a LAN server. Sending it now, while
+	// the map loads, also makes iOS ask for the Local Network permission
+	// before the match instead of in the middle of it.
+	NextBeaconTime = 0.0;
+	LastBeaconSent = -1;
+	PollBeacon();
+#endif
 }
+
+#ifdef __IOS__
+// Every 5 s at most 1022 small packets (usually 253 on a /24). The LAN page
+// clears its list every 10 s, so the host shows up again within one refresh.
+#define LAN_BEACON_TIME 5.0
+
+void FServerLANInterface::PollBeacon()
+{
+	if( appSeconds() < NextBeaconTime )
+		return;
+	NextBeaconTime = appSeconds() + LAN_BEACON_TIME;
+	if( Uplink->Actor->LANPort < 0 || !ReplyInterface || ReplyInterface->GetSocketData()->Socket == INVALID_SOCKET )
+		return;
+	SendBeacon();
+}
+
+void FServerLANInterface::SendBeacon()
+{
+	guard(FServerLANInterface::SendBeacon);
+	// The ping is written once (SendPing copies the server state and adds the
+	// WebRTC details each time), from fresh state: ServerState is otherwise
+	// refreshed only every REFRESH_TIME or when a query comes in.
+	Uplink->Actor->eventRefresh();
+	FArchivePacket Ar;
+	SendPing( Ar );
+	if( !Ar.Packet.Num() )
+		return;
+	// From the reply socket, so that the browser's row has the query port.
+	DWORD Port = Uplink->Actor->LANPort;
+	FLocalSubnetSend Result = SendToEachLocalHost( ReplyInterface->GetSocketData()->Socket, Port, &Ar.Packet(0), Ar.Packet.Num() );
+	// Logged the first time and whenever the sends start or stop failing, not every 5 s.
+	INT Sent = Result.Sent ? 1 : 0;
+	if( Sent != LastBeaconSent )
+		LogLocalSubnetSend( TEXT("LAN host beacon"), Port, Result );
+	LastBeaconSent = Sent;
+	unguard;
+}
+#endif
 
 void FServerLANInterface::OnReceivedData( FIpAddr SrcAddr, BYTE* Data, INT Count )
 {
