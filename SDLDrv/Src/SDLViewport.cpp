@@ -899,9 +899,10 @@ void USDLViewport::SetMouseCapture( UBOOL Capture, UBOOL Clip, UBOOL OnlyFocus )
 }
 
 #if __IOS__
-// Whether a right-click on the menu's control under the pointer would open a right-click menu: the
-// GUIController's ActiveControl or one of its owners (MenuOwner) has a ContextMenu, as the controller
-// looks for one. Not while the control takes the mouse when pressed (bCaptureMouse: sliders, scroll
+// Whether a right-click on the menu's control under the pointer would do something: the
+// GUIController's ActiveControl or one of its owners (MenuOwner) has a ContextMenu or an OnRightClick
+// delegate, as the controller looks for them (the Onslaught map's start core is picked by
+// OnRightClick alone, with no ContextMenu). Not while the control takes the mouse when pressed (bCaptureMouse: sliders, scroll
 // bars and buttons), whose drag a long press would end. XInterface's script classes, read by name.
 static UBOOL IOSOverContextMenu( UObject* Controller )
 {
@@ -917,6 +918,13 @@ static UBOOL IOSOverContextMenu( UObject* Controller )
 		UObjectProperty* Menu = FindField<UObjectProperty>( Control->GetClass(), TEXT("ContextMenu") );
 		if( Menu && *(UObject**)((BYTE*)Control + Menu->Offset) )
 			return 1;
+		UDelegateProperty* RightClick = FindField<UDelegateProperty>( Control->GetClass(), TEXT("__OnRightClick__Delegate") );
+		if( RightClick )
+		{
+			UObject* Target = ((FScriptDelegate*)((BYTE*)Control + RightClick->Offset))->Object;
+			if( Target && !Target->IsPendingKill() )
+				return 1;
+		}
 		UObjectProperty* Owner = FindField<UObjectProperty>( Control->GetClass(), TEXT("MenuOwner") );
 		Control = Owner ? *(UObject**)((BYTE*)Control + Owner->Offset) : NULL;
 	}
@@ -930,7 +938,6 @@ static UBOOL IOSOverContextMenu( UObject* Controller )
 // Hold and Scroll, iOS: a finger in a menu presses once it has rested a moment, or scrolls what is
 // under it with wheel notches once it has moved up or down, the way lists scroll on a phone.
 enum { TAP_None, TAP_Wait, TAP_WaitRelease, TAP_Press, TAP_PressRelease, TAP_Release, TAP_Hold, TAP_Scroll };
-
 
 void USDLViewport::UpdateTap()
 {

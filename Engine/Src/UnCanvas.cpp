@@ -849,17 +849,18 @@ void UCanvas::DrawActor( AActor* Actor, UBOOL WireFrame, UBOOL ClearZ, FLOAT Dis
 	OldRendMap = Viewport->Actor->RendMap;
 	if( WireFrame )
 		Viewport->Actor->RendMap = REN_Wire;
-	if( ClearZ )
-		Viewport->RI->Clear(0,FColor(0,0,0),1,1.0f,0);
 #if __IOS__
 	// The HUD draws dead or spectating in a narrowed viewport (UnRender.cpp), but this 3D view (the
 	// viewed player's weapon, a vehicle's overlay) is projected for the whole render target: draw it
-	// on the whole screen so it keeps its proportions, then go back to the HUD's viewport.
+	// on the whole screen so it keeps its proportions, then go back to the HUD's viewport. The Z clear
+	// goes on the whole screen too, as the 3D view it is for covers it.
 	extern INT GIOSHudX0, GIOSHudWidth;
-	const UBOOL bIOSHudInset = Actor && GIOSHudWidth > 0;
+	const UBOOL bIOSHudInset = (Actor || ClearZ) && GIOSHudWidth > 0;
 	if( bIOSHudInset )
 		Viewport->RI->SetViewport( 0, 0, Viewport->SizeX, Viewport->SizeY );
 #endif
+	if( ClearZ )
+		Viewport->RI->Clear(0,FColor(0,0,0),1,1.0f,0);
     if (Actor) //amb
 	    FActorSceneNode(Viewport,&Viewport->RenderTarget,Actor,CameraActor,CameraLocation,CameraRotation,DisplayFOV).Render(Viewport->RI);
 #if __IOS__

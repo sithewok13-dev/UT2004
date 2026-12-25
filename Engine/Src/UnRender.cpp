@@ -1711,15 +1711,16 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 	// the score; HudCDeathmatch.DrawSpectatingHud) runs edge to edge, its ends under the screen's
 	// rounded corners. The HUD then draws between the menus' margins, as the menus do (the canvas
 	// keeps its size, the viewport narrows). Not while playing: the Redeemer's scope fills the screen.
-	// Nor when the viewed pawn has a special HUD of its own (a Redeemer's scope seen from someone
-	// else's view), which also fills the screen.
+	// Nor when the viewed pawn has a special HUD of its own that fills the screen (a Redeemer's scope
+	// seen from someone else's view). Vehicles and turrets have bSpecialHUD too, but their overlays
+	// draw fine inside the inset, so watching someone in one keeps it.
 	UBOOL IOSHudInset = 0;
 	{
 		APlayerController* PC = Viewport->Actor;
 		APawn* ViewedPawn = PC ? Cast<APawn>( PC->ViewTarget ) : NULL;
 		if( !GIsEditor && PC && (!PC->Pawn || PC->ViewTarget != PC->Pawn) && !(ScaleHUDX > 0.f && ScaleHUDX < 1.f)
 			&& !(Viewport->GUIController && Viewport->GUIController->bActive)
-			&& !(ViewedPawn && ViewedPawn->bSpecialHUD) )
+			&& !(ViewedPawn && ViewedPawn->bSpecialHUD && !ViewedPawn->IsA(AVehicle::StaticClass())) )
 		{
 			FLOAT Left, Right;
 			IOSGameMenuInset( &Left, &Right );

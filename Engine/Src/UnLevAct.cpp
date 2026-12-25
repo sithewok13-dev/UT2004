@@ -24,6 +24,10 @@ Revision history:
 UBOOL GIOSPlayerRestartSpawn = 0;
 // (iOS) Set around the first, ordinary try of such a spawn: its failure logs what is in the way.
 static UBOOL GIOSLogSpawnBlockers = 0;
+// (iOS) Set by that first try when it fails because the pawn doesn't fit (FindSpot or the encroachment
+// check). Any other failure (a mutator rejecting the pawn in PreBeginPlay, say) would fail the same way
+// everywhere, so only this one is worth looking further for.
+static UBOOL GIOSSpawnDidntFit = 0;
 
 // (iOS) What keeps a pawn of extent Extent from fitting at Location: the world geometry (a BSP, terrain
 // or bWorldGeometry actor, BlockingVolumes included) and, given the spawned actor, the actors it is
@@ -133,15 +137,17 @@ AActor* ULevel::SpawnActor
 	// encroachment checks), and only then the start itself without the fit check. Bots, monsters, a
 	// Redeemer's warhead and online games never get here.
 	UBOOL bIOSForced = 0;
+	FVector IOSForcedStart = Location;
 	if( bIOSPlayerRestart && !bNoCollisionFail && !GIsEditor && GetLevelInfo()->NetMode == NM_Standalone
 		&& Class->IsChildOf(APawn::StaticClass()) && !Class->IsChildOf(AVehicle::StaticClass()) )
 	{
 		AActor* Spawned;
+		GIOSSpawnDidntFit = 0;
 		{
 			FIOSScopedFlag LogBlockers( GIOSLogSpawnBlockers, 1 );
 			Spawned = SpawnActor( Class, InName, Location, Rotation, Template, 0, bRemoteOwned, Owner, Instigator, bNoFail );
 		}
-		if( Spawned )
+		if( Spawned || !GIOSSpawnDidntFit )
 			return Spawned;
 
 		// 3 distances x 8 directions x 2 heights: 48 tries at most, none of which comes back here.
@@ -167,12 +173,10 @@ AActor* ULevel::SpawnActor
 				}
 
 		// Nowhere around it either: at the start, moved out of the walls as far as FindSpot gets it even
-		// when it gives up, without the fit check. Touch still goes out (bIOSForced, below).
-		const FVector Start = Location;
+		// when it gives up, without the fit check. The actors it overlaps there that don't block it still
+		// get Touch (bIOSForced, below), and it is logged there once it is in.
 		if( Template->bCollideWorld || Template->bCollideWhenPlacing )
 			FindSpot( Template->GetCylinderExtent(), Location );
-		debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f) without the fit check: its start at (%.0f %.0f %.0f) and the spots around it are blocked"),
-			Class->GetName(), Location.X, Location.Y, Location.Z, Start.X, Start.Y, Start.Z );
 		bNoCollisionFail = 1;
 		bIOSForced = 1;
 	}
@@ -193,6 +197,7 @@ AActor* ULevel::SpawnActor
 				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): in the world's geometry"),
 					Class->GetName(), IOSStart.X, IOSStart.Y, IOSStart.Z );
 				IOSLogSpawnBlockers( this, Class, IOSStart, Template->GetCylinderExtent(), NULL );
+				GIOSSpawnDidntFit = 1;
 			}
 #endif
 			return NULL;
@@ -269,6 +274,7 @@ AActor* ULevel::SpawnActor
 				debugf( TEXT("(iOS) %s doesn't fit at (%.0f %.0f %.0f): another actor is in the way"),
 					Class->GetName(), Location.X, Location.Y, Location.Z );
 				IOSLogSpawnBlockers( this, Class, Location, Actor->GetCylinderExtent(), Actor );
+				GIOSSpawnDidntFit = 1;
 			}
 #endif
 			DestroyActor( Actor );
@@ -278,15 +284,28 @@ AActor* ULevel::SpawnActor
 			Hash->AddActor( Actor );
 	}
 #ifdef __IOS__
-	// (iOS) Placed without the fit check: the touch pass of the encroachment check still runs, at the
-	// same point, so triggers and volumes at the start see the pawn arrive. Its verdict is ignored.
+	// (iOS) Placed without the fit check. CheckEncroachment can't be used for its touch pass: it returns
+	// as soon as Pawn.EncroachingOn says yes to one of the blockers that put the pawn here (world
+	// geometry, a bBlocksTeleport actor, or any pawn while this one has no Controller, as at spawn), and
+	// the Touch calls after that never run. So the actors it overlaps that don't block it get BeginTouch
+	// here, at the same point, as CheckEncroachment's pass would send it; the blockers are left alone
+	// (their EncroachedBy would telefrag a pawn in the way).
 	else if( bIOSForced )
 	{
 		if( Actor->bCollideActors && Hash )
+		{
 			Hash->RemoveActor( Actor );
-		CheckEncroachment( Actor, Actor->Location, Actor->Rotation, 1 );
-		if( Actor->bCollideActors && Hash )
-			Hash->AddActor( Actor );
+			FMemMark Mark(GMem);
+			for( FCheckResult* Test = Hash->ActorEncroachmentCheck( GMem, Actor, Actor->Location, Actor->Rotation, TRACE_AllColliding, 0 ); Test; Test = Test->GetNext() )
+				if( Test->Actor && Test->Actor != Actor && Test->Actor != GetLevelInfo() && !Test->Actor->IsJoinedTo(Actor) && !Actor->IsBlockedBy(Test->Actor) )
+					Actor->BeginTouch( Test->Actor );
+			Mark.Pop();
+			// A Touch can destroy it, and Destroy has taken it out of the hash already.
+			if( !Actor->bDeleteMe )
+				Hash->AddActor( Actor );
+		}
+		debugf( TEXT("(iOS) %s put in at (%.0f %.0f %.0f) without the fit check: its start at (%.0f %.0f %.0f) and the spots around it are blocked"),
+			Class->GetName(), Actor->Location.X, Actor->Location.Y, Actor->Location.Z, IOSForcedStart.X, IOSForcedStart.Y, IOSForcedStart.Z );
 	}
 #endif
 
