@@ -638,6 +638,15 @@ extern "C" void IOSCamera_ShowOptions(void)
 	return self;
 }
 
+// (UT2004) Afresh for each Action Freeze: the view is made once and kept, and each freeze starts
+// with the lens at 1x, so a zoom figure left from the last one would be wrong.
+- (void)reset
+{
+	zoomLabel.hidden = YES;
+	lastCount = 0;
+	lastSpan = 0;
+}
+
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
@@ -712,5 +721,6 @@ extern "C" void IOSPhotos_FreezeShown(int bOn)
 	}
 	if (!_freeze) _freeze = [[IOSCamFreeze alloc] initWithFrame:w.bounds];
 	_freeze.frame = w.bounds;
+	[_freeze reset];
 	iosPhotos_AddToWindow(_freeze);
 }
