@@ -1,4 +1,62 @@
-# Unreal Tournament 2004 Modernized
+# Unreal Tournament 2004 for iPhone and iPad
+
+Play **Unreal Tournament 2004** on iPhone and iPad, natively (no emulator), with touch controls made for the game. It's an unofficial port of [K-Adam's UT2004 Modernized](https://github.com/K-Adam/UT2004). The app is called **UT2004**.
+
+<p align="center"><img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/selfie-face3.jpg" alt="A CAMERA group selfie on CTF-Face3: the player in red armour holds the phone out, seven bots pose behind him in front of a sandstone pyramid under a starry space sky." width="100%"></p>
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/selfie-torlan.jpg" alt="A CAMERA group selfie on ONS-Torlan: the player and six red and blue team bots wave and pose on the grass, with palm trees and an Onslaught power node behind them." width="49%">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/torlan-goliath.jpg" alt="Third-person view of the player driving a Goliath tank on ONS-Torlan, past a power node and palm trees, with smoke from a nearby fight." width="49%">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/deck17-fight-hud.jpg" alt="First-person firefight with the game's HUD on DM-Deck17: bots jump and shoot around a crate block in a large industrial hangar." width="49%">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/face3-action-freeze.jpg" alt="An Action Freeze view on CTF-Face3: the camera looks past carved Egyptian columns at the player running up the temple's lit staircase." width="49%">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/face3-hud.jpg" alt="First-person view with the game's HUD on CTF-Face3: an assault rifle in hand, facing the pyramid's columned entrance with palm trees and a space sky." width="49%">
+<img src="https://raw.githubusercontent.com/sithewok13-dev/ut2004-builder/main/docs/screenshots/face3-oasis.jpg" alt="A scenic view on CTF-Face3: a turquoise oasis pool in the sand below a stone pyramid, palm trees and a glowing blue horizon in space." width="49%">
+</p>
+
+<sub>Real screenshots: this port running on a computer with the free game files, so they show the game without the touch buttons. The two group selfies were taken with the port's own CAMERA.</sub>
+
+**The game is free. You don't need to buy anything.** On its first start, the app downloads the free game files for you: ten maps (about 1 GB) or the whole game (3.8 GB, from the Internet Archive, thanks to OldUnreal). Already have UT2004? Copy your folder in instead.
+
+## Install
+
+You need an iPhone or iPad with iOS 18 or newer. The app isn't on the App Store, so you install it yourself ("sideloading"). Pick one way:
+
+- **SideStore or AltStore (easiest).** On your iPhone, tap **[Add to SideStore](https://sithewok13-dev.github.io/ut2004/#add-sidestore)** or **[Add to AltStore](https://sithewok13-dev.github.io/ut2004/#add-altstore)**, then install UT2004 from there. Updates come the same way.
+- **Feather, Sideloadly or another signing tool.** Download `UT2004.ipa` from the [releases page](https://github.com/sithewok13-dev/UT2004/releases/latest) and sign it with your tool.
+- **Build it yourself** with the [UT2004 builder](https://github.com/sithewok13-dev/ut2004-builder), for free, from your phone.
+
+[Step by step, and where the game files go](https://github.com/sithewok13-dev/ut2004-builder#installing)
+
+AltStore here means AltStore Classic; AltStore PAL can't install it.
+
+## Cool features
+
+- **Native, not emulated:** UT2004's own engine, rebuilt for iPhone, drawing through Metal.
+- **60 frames a second**, or 120 on a ProMotion screen. **PERF** in the settings has three steps for cooler
+  phones and older iPhones.
+- **Full screen**, with the HUD kept clear of the rounded corners, the notch or Dynamic Island and the home bar.
+- **Touch controls made for the game:** a stick appears under your left thumb, drag anywhere else to look, FIRE
+  and ALT FIRE, JUMP, CROUCH, USE, and DODGE (a dodge the way the stick points). Gyro aiming if you like it.
+- **Weapon wheel:** slide on the weapon button to pick a weapon by its picture.
+- **Taunts:** a TAUNT wheel with your character striking each taunt's pose, and a VOICE wheel of your
+  character's voice lines.
+- **Photo camera:** photos, bursts, group selfies with the bots (with a flash in dark maps), Action Freeze (stop
+  the match and fly the camera round it) and a cinematic burst. Photos go to your Photos app.
+- **A cheat:** hold CHEAT for god mode and every weapon (offline matches); tap it for a menu of UT2004's own
+  cheats: fly, ghost, slow motion, freeze the bots, big jump, win the match.
+- **Playing with others:** play over your Wi-Fi with friends, or join internet servers. It talks to the same
+  servers as the PC game.
+- **Controllers:** game controllers work; the touch buttons hide while you use one.
+
+## Thank you
+
+To **K-Adam** for [UT2004 Modernized](https://github.com/K-Adam/UT2004), which this is built on; to **OldUnreal** and the **Internet Archive** for the free game download; and to **Epic Games** and **Digital Extremes** for the game. UT2004's original code and content belong to Epic Games; this is a fan project, not affiliated with or endorsed by Epic Games.
+
+**Sorry for any bugs!** This is a hobby port. Please [report them here](https://github.com/sithewok13-dev/ut2004-builder/issues), not to K-Adam's project.
+
+---
+
+# About UT2004 Modernized (the engine this port is built on)
 
 An unofficial, non-commercial port of Unreal Tournament 2004 (build 3369) to modern hardware and operating systems. It is a fan project, made out of appreciation for a game that is now more than twenty years old.
 

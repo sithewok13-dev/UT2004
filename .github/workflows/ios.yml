@@ -1,12 +1,11 @@
 # Builds UT2004 for iPhone and iPad and publishes UT2004.ipa. A run publishes in one of two ways:
 #
-# - A push to the iOS branch, or a manual run with "release" left empty, publishes the test build
+# - A push to the iOS branch, or a manual run with "release" left empty, publishes the newest build
 #   "ios-latest", its tag moved to the built commit each time (so its "Source code" zip is that
-#   build's). Until a numbered release is out it is this repo's Latest release (the owner's call,
-#   Dec 2026: a normal download, as their other ports). Once a numbered ios-v* release (one without
-#   a '-') is out, ios-latest becomes a prerelease that is never marked Latest and says it may not
-#   have been tried yet, so the Latest release, and the SideStore / AltStore source, stay on the
-#   numbered release (house style 4.1).
+#   build's). Every build is this repo's Latest release and the top of the SideStore / AltStore
+#   source, numbered release or not (the owner's call, Dec 2026: every new build is the default
+#   download, as their other ports). Its text starts "Build <run> · <date>", which the owner's
+#   website and builds page read.
 # - A manual run of the iOS branch with "release" set to a tag such as ios-v0.1 publishes the
 #   numbered release with that tag, created at the commit being built, with
 #   packaging/ios/RELEASE_NOTES_<tag>.md as its text. It leaves ios-latest alone. A '-' after
@@ -289,17 +288,9 @@ jobs:
         run: |
           set -euo pipefail
           R=https://github.com/$GITHUB_REPOSITORY
-          # The newest numbered ios-v* release that isn't a prerelease, or nothing. Once one is out, it
-          # stays Latest and ios-latest becomes a test build (house style 4.1). Asked right before
-          # publishing, and again after, because a release run can finish while this run builds (the
-          # two runs are in different concurrency groups).
-          newest_numbered() {
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("ios-v")))] | .[0].tag_name // ""'
-          }
           set_mode() {
             if [ -n "$1" ]; then
-              # A test build next to the numbered release: a prerelease, never Latest.
+              # Not used any more (every build is Latest): a test build, a prerelease, never Latest.
               FLAGS="--prerelease --latest=false"
               TEST="**Test build:** it may not have been tried yet. The numbered release, with its full notes: $R/releases/latest"
             else
@@ -307,9 +298,9 @@ jobs:
               TEST=""
             fi
           }
-          NUMBERED=$(newest_numbered)
-          echo "Newest numbered release: ${NUMBERED:-none}"
-          set_mode "$NUMBERED"
+          # Every build is Latest (see the top of this file), so ios-latest is never a test build.
+          NUMBERED=""
+          set_mode ""
           write_notes() {
           {
             [ -z "$TEST" ] || printf '%s\n' "$TEST" ""
@@ -339,18 +330,6 @@ jobs:
           else
             gh release create ios-latest UT2004.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "iOS latest build" --notes-file "$RUNNER_TEMP/latest.md" $FLAGS
-          fi
-          if [ -z "$NUMBERED" ]; then
-            # This run made ios-latest Latest. If a numbered release came out in the meantime, that
-            # took Latest away from it: make ios-latest a test build again and give Latest back.
-            NUMBERED=$(newest_numbered)
-            if [ -n "$NUMBERED" ]; then
-              echo "$NUMBERED came out while this run published: ios-latest goes back to a test build"
-              set_mode "$NUMBERED"
-              write_notes
-              gh release edit ios-latest --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/latest.md" $FLAGS
-              gh release edit "$NUMBERED" --repo "$GITHUB_REPOSITORY" --latest
-            fi
           fi
           {
             echo "## Published"
@@ -399,14 +378,8 @@ jobs:
       # anyway). The source follows the Latest release:
       # - a release run adds its numbered release (with a summary of its "What's in" list) and
       #   drops the ios-latest entry; a prerelease (a '-' in its tag) is not added;
-      # - a push adds its ios-latest build only while no numbered release is out. Once one is out,
-      #   a push removes any ios-latest entry still there (the release run's own update failed, or
-      #   the release was made by hand), since its file is replaced by every push. If that would
-      #   leave no entry at all, the source is left as it is with a warning: the numbered
-      #   release's entry has to be added first (re-run its release run, or run the script with
-      #   --tag and --ipa for a release made by hand). Whether one is
-      #   out is asked on each try, right before the source is changed, so a release run that
-      #   finished while this run built is seen.
+      # - a push adds its ios-latest build at the top, numbered release or not (every build is the
+      #   default download, the owner's call).
       # The release is out already when this step runs. If the step fails, the run fails, so a stale
       # source shows: the ios-latest entry would keep the previous build's size and SHA-256 under a
       # download link that now serves the new file, and SideStore or AltStore may refuse it.
@@ -425,12 +398,6 @@ jobs:
           else
             NAME="build ${BUILD}"
           fi
-          # How many numbered ios-v* releases that aren't prereleases are out. An assignment on its
-          # own, so a failed query fails the step rather than reading as "none".
-          numbered_count() {
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("ios-v")))] | length'
-          }
           trap 'echo "::error::The SideStore / AltStore source was not updated for ${NAME}: its top entry may not match the file it links to."
                 echo "- **SideStore / AltStore source:** not updated for ${NAME}. Re-run this job, or the next build fixes it." >> "$GITHUB_STEP_SUMMARY"' ERR
           SRC="$RUNNER_TEMP/altstore-source"
@@ -441,17 +408,11 @@ jobs:
           git -C "$SRC" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           DESC=$(printf 'Build %s · %s: the newest build, rebuilt on every change. On its first start the app downloads the free game files.\n\nGuide: https://github.com/sithewok13-dev/ut2004-builder#installing' "$BUILD" "$SW_BUILD_DATE")
           for attempt in 1 2 3; do
-            N=0
-            [ -n "$RELEASE_TAG" ] || N=$(numbered_count)
+            # Every build goes in the source (see the top of this file), numbered release or not.
             if [ -n "$RELEASE_TAG" ]; then
               python3 -I packaging/ios/update_altstore_source.py \
                 --source "$SRC/packaging/ios/altstore-source.json" \
                 --tag "$RELEASE_TAG" --notes "$RELEASE_NOTES" --ipa UT2004.ipa
-            elif [ "$N" -gt 0 ]; then
-              # The source stays on the numbered release: only an ios-latest entry left over goes.
-              NAME="no ios-latest entry"
-              python3 -I packaging/ios/update_altstore_source.py \
-                --source "$SRC/packaging/ios/altstore-source.json" --drop-latest
             else
               NAME="build ${BUILD}"
               python3 -I packaging/ios/update_altstore_source.py \

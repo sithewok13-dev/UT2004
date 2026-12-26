@@ -26,14 +26,11 @@ every push, so its file stops matching the entry) is dropped once a
 numbered release is added. Standard library only. Exits non-zero, leaving the file as it
 was, if anything doesn't add up.
 
-Until a numbered release is out, every push that publishes ios-latest makes
-it the Latest release (the owner's call, Dec 2026: every new build goes to
+Every push that publishes ios-latest makes it the Latest release, numbered
+release or not (the owner's call, Dec 2026: every new build goes to
 everyone), and its run calls this with --tag ios-latest and --description
-instead of --notes. Once a numbered release is out, the source stays on it:
-a push run calls this with --drop-latest instead, which only removes any
-ios-latest entry still in the source (left there if the release run's own
-update failed, or if the numbered release was made by hand), so its Latest
-release and the source agree and no entry's size and SHA-256 go stale.
+instead of --notes. --drop-latest, which only removes any ios-latest entry,
+is kept for a hand-made fix.
 
     python3 packaging/ios/update_altstore_source.py \
         --source packaging/ios/altstore-source.json --drop-latest
