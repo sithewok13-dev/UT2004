@@ -1005,7 +1005,7 @@ static void IOSTouch_LayoutButtons(double W, double H, double inLeft, double inT
     double kx = m->x, bestGap = -1e9;
     for (double x = m->x; x >= m->x - 240; x -= 4) {
       double gap = 1e9;
-      for (int i = 0; i < 1; i++) {
+      for (int i = 0; i < 2; i++) {
         const IOSTouchButton *f = &_aButtons[aAvoid[i]];
         gap = fmin(gap, IOSTouch_DistToSegment(f->x, f->y, x - row, ty, x, ty) - 26 - f->radius);
       }
