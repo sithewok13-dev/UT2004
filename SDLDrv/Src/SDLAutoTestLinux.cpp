@@ -14,7 +14,8 @@
 	                          objects=.. textures=.. ..." (sizes in KB)
 	  gc                      a garbage collection (OBJ GARBAGE), then
 	                          malloc_trim, so the next rss is what is held
-	  state                   "AUTOTEST STATE map=.. pawn=.. players=.."
+	  state                   "AUTOTEST STATE map=.. pawn=.. players=.. gametime=..
+	                          realtime=.." (seconds)
 	  quit                    "AUTOTEST DONE" and the game ends
 	Each line run is logged as "AUTOTEST <line>", a failure as
 	"AUTOTEST FAIL <reason>". It runs on the game thread, from the viewport's
@@ -209,7 +210,8 @@ static UBOOL Run( USDLViewport* Viewport, const FString& Line, DOUBLE Now )
 			for( AController* C = PC->Level->ControllerList; C; C = C->nextController )
 				if( C->PlayerReplicationInfo )
 					Players++;
-		GLog->Logf( TEXT("AUTOTEST STATE map=%s pawn=%s players=%i"), MapOf( PC ), PC && PC->Pawn ? TEXT("yes") : TEXT("no"), Players );
+		GLog->Logf( TEXT("AUTOTEST STATE map=%s pawn=%s players=%i gametime=%.0f realtime=%.0f"), MapOf( PC ), PC && PC->Pawn ? TEXT("yes") : TEXT("no"), Players,
+			PC && PC->Level ? PC->Level->TimeSeconds : 0.f, appSeconds() );
 		GLog->Flush();
 	}
 	else if( ParseCommand( &Str, TEXT("QUIT") ) )
