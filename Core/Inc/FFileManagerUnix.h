@@ -549,6 +549,55 @@ public:
 		return(unlink(Filename)==0 || (errno==ENOENT && !RequireExists));
 		unguard;
 	}
+	// The generic Move copies into the destination and then deletes the source, so a kill in
+	// between (iOS ends apps without warning) leaves a cut-off file, such as a truncated
+	// single-player profile after SavePackage. rename() replaces the file in one step.
+	UBOOL Move( const TCHAR* Dest, const TCHAR* Src, UBOOL ReplaceExisting=1, UBOOL EvenIfReadOnly=0, UBOOL Attributes=0 )
+	{
+		guard(FFileManagerUnix::Move);
+
+		if ( Dest && Src &&
+		     (appStrlen(Dest) + appStrlen(BaseDir) < PATH_MAX) &&
+		     (appStrlen(Src) + appStrlen(BaseDir) < PATH_MAX) )
+		{
+			char SrcPath[PATH_MAX], DestPath[PATH_MAX], ansipath[PATH_MAX];
+			TCHAR tmp[PATH_MAX];
+
+			// The paths CreateFileWriter writes to.
+			appStrcpy( tmp, Src[0]=='/' ? TEXT("") : BaseDir );
+			appStrcat( tmp, Src );
+			unixToANSI( ansipath, tmp );
+			strncpy( SrcPath, appUnixPath(ansipath), PATH_MAX-1 );
+			SrcPath[PATH_MAX-1] = 0;
+
+			appStrcpy( tmp, Dest[0]=='/' ? TEXT("") : BaseDir );
+			appStrcat( tmp, Dest );
+			unixToANSI( ansipath, tmp );
+			strncpy( DestPath, appUnixPath(ansipath), PATH_MAX-1 );
+			DestPath[PATH_MAX-1] = 0;
+
+			struct stat SrcStat;
+			if( stat(SrcPath,&SrcStat)==0 && S_ISREG(SrcStat.st_mode) )
+			{
+				if( !ReplaceExisting && access(DestPath,F_OK)==0 )
+					return 0;
+				if( EvenIfReadOnly )
+					chmod(DestPath, S_IREAD | S_IWRITE);
+				// Put the new data on storage before it takes the old file's place.
+				int Fd = open(SrcPath, O_RDONLY);
+				if( Fd >= 0 )
+				{
+					fsync(Fd);
+					close(Fd);
+				}
+				if( rename(SrcPath,DestPath)==0 )
+					return 1;
+				// Such as different file systems: copy below.
+			}
+		}
+		return FFileManagerGeneric::Move( Dest, Src, ReplaceExisting, EvenIfReadOnly, Attributes );
+		unguard;
+	}
     // gam ---
     UBOOL IsReadOnly( const TCHAR* Filename )
     {

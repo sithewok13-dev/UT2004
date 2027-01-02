@@ -1727,6 +1727,9 @@ CORE_API UBOOL appSaveStringToFile( const FString& String, const TCHAR* Filename
 			AnsiBuffer(i) = ToAnsi((*String)[i]);
 		Ar->Serialize( const_cast<ANSICHAR*>(&AnsiBuffer(0)), String.Len() );
 	}
+	// A full disk shows up as a write error, so the caller can keep the old file.
+	if( !Ar->Close() )
+		Success = 0;
 	delete Ar;
 	if( !Success )
 		GFileManager->Delete( Filename );

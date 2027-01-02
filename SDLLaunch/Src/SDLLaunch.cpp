@@ -792,6 +792,14 @@ static UEngine* InitEngine()
 		}
 	}
 
+#if defined(__ANDROID__) || __IOS__
+	// IpDrv.UdpGamespyQuery saves the query port it bound and asserts when a later start binds
+	// another one ("PORTSWAP"), which is meant to make a dedicated server restart. A phone only
+	// hosts listen servers, where that assert ends the game whenever the port differs from last
+	// time (another game port, or the usual one taken). Set before IpDrv loads its config.
+	GConfig->SetBool(TEXT("IpDrv.UdpGamespyQuery"), TEXT("bRestartServerOnPortSwap"), 0);
+#endif
+
 	// EXEC from command-line
 	FString Command;
 	if( Parse(appCmdLine(),TEXT("consolecommand="), Command) )

@@ -216,7 +216,21 @@ public:
 				Text += FString::Printf( TEXT("%s=%s%s%s%s"), *It2.Key(), Quotes ? TEXT("\"") : TEXT(""), *It2.Value(), Quotes ? TEXT("\"") : TEXT(""), newline );
 			Text += FString::Printf( newline );
 		}
+#if !WIN32
+		// Written next to the ini and renamed over it (FFileManagerUnix::Move), so a kill while
+		// writing keeps the old file. Windows' Move deletes the old file first, so it stays as it was.
+		FString TempFilename = FString(Filename) + TEXT(".tmp");
+		if( !appSaveStringToFile( Text, *TempFilename, GFileManager, 0, 1 ) )
+			return 0;
+		if( !GFileManager->Move( Filename, *TempFilename ) )
+		{
+			GFileManager->Delete( *TempFilename );
+			return 0;
+		}
+		return 1;
+#else
 		return appSaveStringToFile( Text, Filename, GFileManager, 0, 1 );
+#endif
 		unguard;
 	}
 };
