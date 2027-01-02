@@ -16,8 +16,8 @@ ap.add_argument("--every", type=float, default=120)
 ap.add_argument("--gc-every", type=int, default=10)
 a = ap.parse_args()
 # No time or score limit, so one match lasts the whole session.
-out = ["wait 5", f"cmd open {a.map}?Game={a.game}?NumBots={a.bots}?TimeLimit=0?GoalScore=0",
-       f"waitmap {a.map} 240", "wait 10", "cmd god", f"cmd slomo {a.slomo:g}", "gc", "mem t0+gc"]
+out = ["wait 5", f"cmd open {a.map}?Game={a.game}?NumBots={a.bots}?TimeLimit=0?GoalScore=0?QuickStart=1",
+       f"waitmap {a.map} 240", "wait 3", "cmd fire", "wait 7", "cmd god", f"cmd slomo {a.slomo:g}", "gc", "mem t0+gc"]
 n = int(a.minutes * 60 / a.every)
 for i in range(1, n + 1):
     out += [f"wait {a.every:g}", "state", f"mem t{i}"]
