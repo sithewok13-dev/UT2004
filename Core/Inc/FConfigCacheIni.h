@@ -216,7 +216,30 @@ public:
 				Text += FString::Printf( TEXT("%s=%s%s%s%s"), *It2.Key(), Quotes ? TEXT("\"") : TEXT(""), *It2.Value(), Quotes ? TEXT("\"") : TEXT(""), newline );
 			Text += FString::Printf( newline );
 		}
+#if __IOS__
+		// iOS can end the app at any moment (memory, a swipe in the app switcher), so a write cut
+		// short must not leave a truncated ini: it goes to a temporary file that then replaces the ini.
+		// The engine runs with -nohomedir there, so both names are as the file manager writes them.
+		FString Temp = FString(Filename) + TEXT(".tmp");
+		if( !appSaveStringToFile( Text, *Temp, GFileManager, 0, 1 ) )
+		{
+			Dirty = 1;
+			return 0;
+		}
+		ANSICHAR From[1024], To[1024];
+		// appUnixPath returns a buffer of its own that the next call overwrites.
+		snprintf( From, sizeof(From), "%s", appUnixPath( appToAnsi( *Temp ) ) );
+		snprintf( To, sizeof(To), "%s", appUnixPath( appToAnsi( Filename ) ) );
+		if( rename( From, To ) != 0 )
+		{
+			remove( From );
+			Dirty = 1;
+			return 0;
+		}
+		return 1;
+#else
 		return appSaveStringToFile( Text, Filename, GFileManager, 0, 1 );
+#endif
 		unguard;
 	}
 };
