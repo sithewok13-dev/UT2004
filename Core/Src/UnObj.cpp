@@ -4387,6 +4387,10 @@ UBOOL UObject::SavePackage( UObject* InOuter, UObject* Base, DWORD TopLevelFlags
 		*Linker << Linker->Summary;
 		unguard;
 
+		// Write the last buffered bytes here, where a write error (full disk) is caught and the
+		// temporary file deleted, instead of when the linker is deleted after the move.
+		Linker->Saver->Flush();
+
 		Success = 1;
 	}
 	catch( const TCHAR* Msg )
