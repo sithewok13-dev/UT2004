@@ -29,7 +29,7 @@ name: iOS
 
 on:
   push:
-    branches: [claude/adoring-davinci-ieg32j]
+    branches: [claude/adoring-davinci-ieg32j, team/build-check]
     paths-ignore:
       - 'packaging/ios/altstore-source.json'
   workflow_dispatch:
