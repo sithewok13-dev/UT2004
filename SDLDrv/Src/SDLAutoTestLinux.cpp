@@ -136,9 +136,14 @@ static void Mem( const TCHAR* Label )
 		else if( Obj->GetClass() == UPackage::StaticClass() )
 			Packages++;
 	}
-	GLog->Logf( TEXT("AUTOTEST MEM %s rss=%i hwm=%i heap=%i mmap=%i objects=%i packages=%i levels=%i actors=%i textures=%i materials=%i staticmeshes=%i sounds=%i names=%i"),
+	// The name table keeps the slots of deleted names for reuse, so the live ones are counted.
+	INT Names = 0;
+	for( INT i = 0; i < FName::GetMaxNames(); i++ )
+		if( FName::GetEntry( i ) )
+			Names++;
+	GLog->Logf( TEXT("AUTOTEST MEM %s rss=%i hwm=%i heap=%i mmap=%i objects=%i packages=%i levels=%i actors=%i textures=%i materials=%i staticmeshes=%i sounds=%i names=%i nametable=%i"),
 		Label, ProcStatusKB( "VmRSS" ), ProcStatusKB( "VmHWM" ), (INT)(Info.uordblks / 1024), (INT)(Info.hblkhd / 1024),
-		Objects, Packages, Levels, Actors, Textures, Materials, StaticMeshes, Sounds, FName::GetMaxNames() );
+		Objects, Packages, Levels, Actors, Textures, Materials, StaticMeshes, Sounds, Names, FName::GetMaxNames() );
 	GLog->Flush();
 }
 
