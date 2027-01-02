@@ -45,8 +45,9 @@ objectives"), **not tested**.
   ~130 MB. Small, but worth the memory owner's look.
 - Bugs fixed (see commits): the single-player profile and the ini files were not written atomically
   on Unix/iOS.
-- Bugs found, not fixed: a listen server started on a different port than the last time it ran ends
-  the game with an assert (retail script logic, see below); BR-IceFields bots never scored.
+- Also fixed: a listen server started on a different port than the last time it ran ended the
+  game with an assert (retail script logic, see below).
+- Found, not fixed: BR-IceFields bots never scored.
 
 ## Deathmatch (all 46 DM maps)
 
@@ -230,8 +231,6 @@ Fixed on this branch:
    written; now written to `<ini>.tmp` and renamed (non-Windows builds), and a write error on close
    is reported instead of success.
 
-Found, not fixed:
-
 3. **Listen server ends the game on a port change (PORTSWAP assert).** `IpDrv.UdpGamespyQuery`
    (retail script, spawned by `ServerActors=IpDrv.MasterServerUplink` on listen servers too)
    saves the query port it bound (game port + 10) in the ini, and asserts when a later start binds
@@ -240,9 +239,10 @@ Found, not fixed:
    "PORTSWAP detected" and `Critical: ... Assertion failed, line 58`. On the phone that is a crash
    whenever the query port differs from last time (the game port changed, or 7787 is taken so the
    next free port is used). Hosting, leaving and hosting again in one session on the same port is
-   fine (checked). Fix options: `bRestartServerOnPortSwap=False` in the iOS default ini (no script
-   change, keeps the packages identical to retail), or clear `OldQueryPortNumber` at start. Left to
-   the network/hosting owner.
+   fine (checked). **Fixed** on this branch (commit "iOS: keep a listen server running when its port changes"): the phone
+   launcher sets `bRestartServerOnPortSwap=False` before the engine starts.
+Found, not fixed:
+
 4. **BR-IceFields: bots never score** (above). Not known to be port-specific.
 
 Notes, not bugs:
@@ -263,4 +263,4 @@ Notes, not bugs:
   old or the new profile, never a cut-off one; check the profile still loads afterwards.
 - Drafting the team, team ladder rungs and challenge matches with touch (the menus need pointer
   input, which the Linux rig could not give).
-- Hosting a listen server from the phone twice with different settings (the PORTSWAP assert).
+- Hosting a listen server from the phone with a different port than last time (the PORTSWAP fix).
