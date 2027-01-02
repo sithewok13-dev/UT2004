@@ -93,6 +93,25 @@ static SDL_AtomicInt InBackground;
 
 // iOS/touch/IOSAudioSession.m
 extern "C" void IOSAudio_PlayWhenSilent(void);
+extern "C" int IOSAudio_Interrupted(void);
+
+// OpenAL Soft's device pause, NULL without a device or the extension.
+static ALCdevice* AudioDevice(LPALCDEVICEPAUSESOFT& Pause, LPALCDEVICERESUMESOFT& Resume)
+{
+    ALCcontext* Context = alcGetCurrentContext();
+    ALCdevice* Device = Context ? alcGetContextsDevice(Context) : NULL;
+    Pause = NULL;
+    Resume = NULL;
+    if (Device && alcIsExtensionPresent(Device, "ALC_SOFT_pause_device"))
+    {
+        Pause = (LPALCDEVICEPAUSESOFT)alcGetProcAddress(Device, "alcDevicePauseSOFT");
+        Resume = (LPALCDEVICERESUMESOFT)alcGetProcAddress(Device, "alcDeviceResumeSOFT");
+    }
+    return Pause && Resume ? Device : NULL;
+}
+
+// Set while a call, an alarm or Siri holds the audio session, so the device is paused once and resumed once.
+static bool AudioInterrupted = false;
 
 // SDL calls this on the main thread from inside SDL_PumpEvents, the engine may be anywhere in a frame then.
 static bool SDLCALL WatchApp(void*, SDL_Event* Event)
@@ -197,6 +216,20 @@ void WaitWhileInBackground()
         PeriodStart = Now;
         Slowest = Frames = 0;
     }
+    // A call or an alarm can take the audio session with the game still in front (the banner of an
+    // incoming call, a timer going off): the device waits until the session is given back.
+    if (IOSAudio_Interrupted() != AudioInterrupted)
+    {
+        LPALCDEVICEPAUSESOFT Pause;
+        LPALCDEVICERESUMESOFT Resume;
+        ALCdevice* Device = AudioDevice(Pause, Resume);
+        AudioInterrupted = !AudioInterrupted;
+        debugf(TEXT("iOS: audio session %s"), AudioInterrupted ? TEXT("interrupted") : TEXT("back"));
+        if (!AudioInterrupted)
+            IOSAudio_PlayWhenSilent();
+        if (Device)
+            AudioInterrupted ? Pause(Device) : Resume(Device);
+    }
     if (!SDL_GetAtomicInt(&InBackground))
         return;
     if (IOSAngle_IsCurrent())
@@ -205,16 +238,10 @@ void WaitWhileInBackground()
     if (GConfig)
         GConfig->Flush(0);
     // Core Audio stops for a suspended app and OpenAL Soft would not pick up again after a call took the audio session.
-    ALCcontext* Context = alcGetCurrentContext();
-    ALCdevice* Device = Context ? alcGetContextsDevice(Context) : NULL;
-    LPALCDEVICEPAUSESOFT Pause = NULL;
-    LPALCDEVICERESUMESOFT Resume = NULL;
-    if (Device && alcIsExtensionPresent(Device, "ALC_SOFT_pause_device"))
-    {
-        Pause = (LPALCDEVICEPAUSESOFT)alcGetProcAddress(Device, "alcDevicePauseSOFT");
-        Resume = (LPALCDEVICERESUMESOFT)alcGetProcAddress(Device, "alcDeviceResumeSOFT");
-    }
-    if (Pause && Resume)
+    LPALCDEVICEPAUSESOFT Pause;
+    LPALCDEVICERESUMESOFT Resume;
+    ALCdevice* Device = AudioDevice(Pause, Resume);
+    if (Device)
         Pause(Device);
     debugf(TEXT("iOS: in the background, waiting"));
     while (SDL_GetAtomicInt(&InBackground) && !GIsRequestingExit)
@@ -223,9 +250,11 @@ void WaitWhileInBackground()
         appSleep(0.05f);
     }
     // A phone call or another app's audio deactivates the session, and iOS doesn't give it back by
-    // itself: without this the game stays silent after the call.
+    // itself: without this the game stays silent after the call. A call still going on keeps the
+    // session (activating fails), and the device stays paused until the check above sees it end.
     IOSAudio_PlayWhenSilent();
-    if (Pause && Resume)
+    AudioInterrupted = IOSAudio_Interrupted() != 0;
+    if (Device && !AudioInterrupted)
         Resume(Device);
     debugf(TEXT("iOS: back in the foreground"));
 }
