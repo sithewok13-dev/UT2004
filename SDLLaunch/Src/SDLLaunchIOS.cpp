@@ -91,6 +91,9 @@ void InitSplash(const TCHAR *filename)
 
 static SDL_AtomicInt InBackground;
 
+// iOS/touch/IOSAudioSession.m
+extern "C" void IOSAudio_PlayWhenSilent(void);
+
 // SDL calls this on the main thread from inside SDL_PumpEvents, the engine may be anywhere in a frame then.
 static bool SDLCALL WatchApp(void*, SDL_Event* Event)
 {
@@ -219,6 +222,9 @@ void WaitWhileInBackground()
         SDL_PumpEvents();
         appSleep(0.05f);
     }
+    // A phone call or another app's audio deactivates the session, and iOS doesn't give it back by
+    // itself: without this the game stays silent after the call.
+    IOSAudio_PlayWhenSilent();
     if (Pause && Resume)
         Resume(Device);
     debugf(TEXT("iOS: back in the foreground"));
@@ -643,8 +649,6 @@ static bool InstallContent(const char* Root, bool AutoTest)
 /*-----------------------------------------------------------------------------
 	Startup.
 -----------------------------------------------------------------------------*/
-
-extern "C" void IOSAudio_PlayWhenSilent(void);
 
 bool IOSSetup()
 {
