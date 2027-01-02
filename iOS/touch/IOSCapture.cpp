@@ -184,13 +184,19 @@ static void IOSCapture_Failed(void)
 
 void IOSCapture_FrameBegin(int w, int h)
 {
+  // A clean one held for this frame's HUD one keeps its own size: it was read and cut last frame.
+  // A window that changed size in between (a rotation, Split View) would make the pair differ, so
+  // the photos are dropped rather than handed on with a size that isn't the buffer's.
+  if (_pClean && (w != _iW || h != _iH)) IOSCapture_Failed();
   _iW = w;
   _iH = h;
   _iSceneX = _iSceneY = 0;
   _iSceneW = w;
   _iSceneH = h;
-  _iCleanW = w;
-  _iCleanH = h;
+  if (!_pClean) {
+    _iCleanW = w;
+    _iCleanH = h;
+  }
   _bSceneSeen = 0;
   // (UT2004: a clean one waits for the next frame's HUD one; Cancel drops it)
 }
