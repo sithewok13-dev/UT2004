@@ -1518,6 +1518,59 @@ UBOOL ULevel::IsPaused()
 // Update the level after a variable amount of time, DeltaSeconds, has passed.
 // All child actors are ticked after their owners have been ticked.
 //
+// Expired decals (projectors) on static meshes and BSP surfaces leave their lists only when the
+// surface is drawn again, so those out of view stayed for the rest of the level: megabytes an
+// hour in a long match. Every 10 s of game time the expired ones go, as the draw would do it.
+static void SweepExpiredProjectors( ULevel* Level )
+{
+	guard(SweepExpiredProjectors);
+	static ULevel* SweptLevel = NULL;
+	static FLOAT NextSweep = 0.f;
+	ALevelInfo* Info = Level->GetLevelInfo();
+	UGameEngine* GameEngine = Cast<UGameEngine>(Level->Engine);
+	// Entry ticks alongside the game's level and has no decals worth the pass.
+	if( GIsEditor || !Info || (GameEngine && GameEngine->GEntry == Level) )
+		return;
+	FLOAT Now = Info->TimeSeconds;
+	// Within the 10 s of the last pass (a level's time starting over counts as a new level).
+	if( Level == SweptLevel && Now < NextSweep && NextSweep - Now <= 10.f )
+		return;
+	SweptLevel = Level;
+	NextSweep = Now + 10.f;
+	for( INT i=0; i<Level->Actors.Num(); i++ )
+	{
+		AActor* Actor = Level->Actors(i);
+		if( !Actor )
+			continue;
+		for( INT j=0; j<Actor->StaticMeshProjectors.Num(); j++ )
+		{
+			FProjectorRenderInfo* RenderInfo = Actor->StaticMeshProjectors(j)->RenderInfo;
+			if( RenderInfo->Expires != 0 && RenderInfo->Expires <= Now )
+			{
+				RenderInfo->RemoveReference();
+				delete Actor->StaticMeshProjectors(j);
+				Actor->StaticMeshProjectors.Remove(j--);
+			}
+		}
+	}
+	if( Level->Model )
+		for( INT i=0; i<Level->Model->Nodes.Num(); i++ )
+		{
+			FBspNode& Node = Level->Model->Nodes(i);
+			for( INT j=0; j<Node.Projectors.Num(); j++ )
+			{
+				FProjectorRenderInfo* RenderInfo = Node.Projectors(j)->RenderInfo;
+				if( RenderInfo->Expires != 0 && RenderInfo->Expires <= Now )
+				{
+					RenderInfo->RemoveReference();
+					delete Node.Projectors(j);
+					Node.Projectors.Remove(j--);
+				}
+			}
+		}
+	unguard;
+}
+
 void ULevel::Tick( ELevelTick TickType, FLOAT DeltaSeconds )
 {
 	guard(ULevel::Tick);
@@ -1712,6 +1765,7 @@ void ULevel::Tick( ELevelTick TickType, FLOAT DeltaSeconds )
 	else
     	CleanupDestroyed( 0 );
 	unclock(GStats.DWORDStats(GEngineStats.STATS_Game_CleanupDestroyedCycles));
+	SweepExpiredProjectors( this );
 	unclock(TotalTick);
 	if ( false && NetDriver && (TotalTick * GSecondsPerCycle * 1000.f > 100.f) )
 		debugf(TEXT("TotalTick %01.4f PreNetTime %01.4f ReceiveCycles %01.4f ActorTick %01.4f ServerTime %01.4f Collision %01.4f Physics %01.4f Clean up destroyed %01.4f VoiceReceivedBunch %01.4f ControlReceivedBunch %01.4f ReceivedBunch %01.4f"),
