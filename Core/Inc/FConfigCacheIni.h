@@ -220,11 +220,16 @@ public:
 		// Written next to the ini and renamed over it (FFileManagerUnix::Move), so a kill while
 		// writing keeps the old file. Windows' Move deletes the old file first, so it stays as it was.
 		FString TempFilename = FString(Filename) + TEXT(".tmp");
+		// A failed write stays dirty, so the next flush tries again.
 		if( !appSaveStringToFile( Text, *TempFilename, GFileManager, 0, 1 ) )
+		{
+			Dirty = 1;
 			return 0;
+		}
 		if( !GFileManager->Move( Filename, *TempFilename ) )
 		{
 			GFileManager->Delete( *TempFilename );
+			Dirty = 1;
 			return 0;
 		}
 		return 1;

@@ -91,13 +91,47 @@ void InitSplash(const TCHAR *filename)
 
 static SDL_AtomicInt InBackground;
 
+// iOS/touch/IOSAudioSession.m
+extern "C" void IOSAudio_PlayWhenSilent(void);
+extern "C" int IOSAudio_Interrupted(void);
+// iOS/touch/IOSTouch.m
+extern "C" void IOSTouch_Hide(void);
+
+// OpenAL Soft's device pause, NULL without a device or the extension.
+static ALCdevice* AudioDevice(LPALCDEVICEPAUSESOFT& Pause, LPALCDEVICERESUMESOFT& Resume)
+{
+    ALCcontext* Context = alcGetCurrentContext();
+    ALCdevice* Device = Context ? alcGetContextsDevice(Context) : NULL;
+    Pause = NULL;
+    Resume = NULL;
+    if (Device && alcIsExtensionPresent(Device, "ALC_SOFT_pause_device"))
+    {
+        Pause = (LPALCDEVICEPAUSESOFT)alcGetProcAddress(Device, "alcDevicePauseSOFT");
+        Resume = (LPALCDEVICERESUMESOFT)alcGetProcAddress(Device, "alcDeviceResumeSOFT");
+    }
+    return Pause && Resume ? Device : NULL;
+}
+
+// Set while a call, an alarm or Siri holds the audio session, so the device is paused once and resumed once.
+static bool AudioInterrupted = false;
+
 // SDL calls this on the main thread from inside SDL_PumpEvents, the engine may be anywhere in a frame then.
 static bool SDLCALL WatchApp(void*, SDL_Event* Event)
 {
     if (Event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+    {
         SDL_SetAtomicInt(&InBackground, 1);
+        IOSAngle_SetInBackground(1);
+        // Every control lets go (FIRE, the stick, an open weapon wheel): UIKit doesn't always cancel
+        // a touch that Control Center, a call or a system gesture took. The next frame in front
+        // shows the overlay again.
+        IOSTouch_Hide();
+    }
     else if (Event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+    {
         SDL_SetAtomicInt(&InBackground, 0);
+        IOSAngle_SetInBackground(0);
+    }
     else if (Event->type == SDL_EVENT_TERMINATING)
         GIsRequestingExit = 1;
     return true;
@@ -194,6 +228,20 @@ void WaitWhileInBackground()
         PeriodStart = Now;
         Slowest = Frames = 0;
     }
+    // A call or an alarm can take the audio session with the game still in front (the banner of an
+    // incoming call, a timer going off): the device waits until the session is given back.
+    if (IOSAudio_Interrupted() != AudioInterrupted)
+    {
+        LPALCDEVICEPAUSESOFT Pause;
+        LPALCDEVICERESUMESOFT Resume;
+        ALCdevice* Device = AudioDevice(Pause, Resume);
+        AudioInterrupted = !AudioInterrupted;
+        debugf(TEXT("iOS: audio session %s"), AudioInterrupted ? TEXT("interrupted") : TEXT("back"));
+        if (!AudioInterrupted)
+            IOSAudio_PlayWhenSilent();
+        if (Device)
+            AudioInterrupted ? Pause(Device) : Resume(Device);
+    }
     if (!SDL_GetAtomicInt(&InBackground))
         return;
     if (IOSAngle_IsCurrent())
@@ -202,16 +250,10 @@ void WaitWhileInBackground()
     if (GConfig)
         GConfig->Flush(0);
     // Core Audio stops for a suspended app and OpenAL Soft would not pick up again after a call took the audio session.
-    ALCcontext* Context = alcGetCurrentContext();
-    ALCdevice* Device = Context ? alcGetContextsDevice(Context) : NULL;
-    LPALCDEVICEPAUSESOFT Pause = NULL;
-    LPALCDEVICERESUMESOFT Resume = NULL;
-    if (Device && alcIsExtensionPresent(Device, "ALC_SOFT_pause_device"))
-    {
-        Pause = (LPALCDEVICEPAUSESOFT)alcGetProcAddress(Device, "alcDevicePauseSOFT");
-        Resume = (LPALCDEVICERESUMESOFT)alcGetProcAddress(Device, "alcDeviceResumeSOFT");
-    }
-    if (Pause && Resume)
+    LPALCDEVICEPAUSESOFT Pause;
+    LPALCDEVICERESUMESOFT Resume;
+    ALCdevice* Device = AudioDevice(Pause, Resume);
+    if (Device)
         Pause(Device);
     debugf(TEXT("iOS: in the background, waiting"));
     while (SDL_GetAtomicInt(&InBackground) && !GIsRequestingExit)
@@ -219,7 +261,12 @@ void WaitWhileInBackground()
         SDL_PumpEvents();
         appSleep(0.05f);
     }
-    if (Pause && Resume)
+    // A phone call or another app's audio deactivates the session, and iOS doesn't give it back by
+    // itself: without this the game stays silent after the call. A call still going on keeps the
+    // session (activating fails), and the device stays paused until the check above sees it end.
+    IOSAudio_PlayWhenSilent();
+    AudioInterrupted = IOSAudio_Interrupted() != 0;
+    if (Device && !AudioInterrupted)
         Resume(Device);
     debugf(TEXT("iOS: back in the foreground"));
 }
@@ -568,13 +615,16 @@ static bool InstallFromDocuments(const char* Root, FInstall& I)
 // archive copied into Documents is taken.
 static bool InstallContent(const char* Root, bool AutoTest)
 {
-    char StampPath[1024], ContentRoot[1024];
+    char StampPath[1024], ContentRoot[1024], PendingPath[1024];
     SDL_snprintf(StampPath, sizeof(StampPath), "%s/content.stamp", Root);
     SDL_snprintf(ContentRoot, sizeof(ContentRoot), "%s/UT2004", Root);
+    // There while an install runs: an install the app didn't live through (ended in the background,
+    // out of memory, swiped away) leaves some maps behind, which are not the whole content.
+    SDL_snprintf(PendingPath, sizeof(PendingPath), "%s/content.pending", Root);
     if (SDL_GetPathInfo(StampPath, NULL))
         return true;
     // A player who copied the folders in before the first launch.
-    if (HasMaps(ContentRoot))
+    if (HasMaps(ContentRoot) && !SDL_GetPathInfo(PendingPath, NULL))
         return SDL_SaveFile(StampPath, "Documents", 9), true;
     if (AutoTest)
     {
@@ -609,6 +659,7 @@ static bool InstallContent(const char* Root, bool AutoTest)
         I.Root = ContentRoot;
         bool Ok;
         SetupQuit = false;
+        SDL_SaveFile(PendingPath, "", 0);
         if (Choice == Reduced)
         {
             I.Src = UT_ASSETS_URL;
@@ -628,6 +679,7 @@ static bool InstallContent(const char* Root, bool AutoTest)
         {
             // Written last, so an interrupted install asks again on the next launch.
             SDL_SaveFile(StampPath, I.Src ? I.Src : "Documents", SDL_strlen(I.Src ? I.Src : "Documents"));
+            SDL_RemovePath(PendingPath);
             return true;
         }
         SDL_snprintf(Message, sizeof(Message), "%s\n\nChoose where the game content comes from.",
@@ -638,8 +690,6 @@ static bool InstallContent(const char* Root, bool AutoTest)
 /*-----------------------------------------------------------------------------
 	Startup.
 -----------------------------------------------------------------------------*/
-
-extern "C" void IOSAudio_PlayWhenSilent(void);
 
 bool IOSSetup()
 {

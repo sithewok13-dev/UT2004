@@ -33,7 +33,7 @@
 #pragma pack(pop)
 
 // The CAMERA's game side (SDLCameraIOS.cpp), once a frame.
-extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play );
+extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play, INT LevelEpoch );
 // Autotest (SDLAutoTestIOS.cpp), at the end of each frame's; off unless asked for.
 void IOSAutoTestFrame( USDLViewport* Viewport, UBOOL InMenu );
 extern "C" int IOSAutoTestHidesOverlay( void );
@@ -1213,7 +1213,7 @@ void USDLViewport::IOSTouchFrame( UBOOL InMenu )
 	IOSTouch_SetVoices( &Voices, VoicePages );
 
 	int Requests = IOSTouch_Update( Client->Window, IOSAutoTestHidesOverlay() ? IOSTOUCH_HIDDEN : Mode, &Hud, GIOSPresents );
-	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY );
+	IOSCameraFrame( PC, Mode == IOSTOUCH_GAMEPLAY, GLevelEpoch );
 
 	// The main cheat: on with each new body, off when switched off; the menu's rows as tapped.
 	// A new body: another pawn, or the same address in a new level (GLevelEpoch); CheatPawn is

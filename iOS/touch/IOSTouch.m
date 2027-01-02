@@ -3932,6 +3932,7 @@ static void IOSTouch_ResetTouches(int bReading)
   _fStickX = _fStickY = 0.0f;
   _iRequests &= IOSTOUCH_REQ_CHEATON | IOSTOUCH_REQ_CHEATOFF | IOSTOUCH_REQ_NOCLIP | IOSTOUCH_REQ_CHEATALLOFF; // (the cheat's own still go)
   _bCheatMenuOpen = 0;
+  _uCheatRowsPicked = 0; // (with the menu: a row tapped just before isn't taken later)
   _fSaveRing = _fLoadRing = _fMenuRing = _fLookRing = 0.0f;
   _fCheatRing = 0.0f;
   _bLevelListOpen = 0; // (the cheat's list of levels closes too)
@@ -4247,6 +4248,17 @@ typedef struct {
 // The cheat's list of levels sits on this, which keeps the touches on it
 // (UIKit would hand those the list doesn't take on up to the overlay, which
 // would take them for touches outside it)
+// Text the game sends (weapon, taunt and voice names, the camera's and the cheats' messages) is
+// the engine's ANSI (Windows-1252), which stringWithUTF8String turns into nil at the first accented
+// letter, or at a character the game's buffer cut in two: such a name showed blank.
+static NSString *IOSTouch_GameString(const char *str)
+{
+  if (!str) return @"";
+  NSString *s = [NSString stringWithUTF8String:str];
+  if (!s) s = [NSString stringWithCString:str encoding:NSWindowsCP1252StringEncoding];
+  return s ? s : @"";
+}
+
 @interface IOSTouchLevelPanel : UIView
 @end
 
@@ -4557,7 +4569,9 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
     // and FACE's choices, or the HUD's and the buttons' opacity sliders with
     // their values; laid out as the rows shown change (layoutHudPanel)
     IOSTouch_HudPrefs();
-    opacityBack = [[UIView alloc] initWithFrame:CGRectMake(0, 0, IOSTOUCH_OPACITY_PANEL_W,
+    // (a touch on its gaps or on a value label stays in the panel, as the level list's and the
+    // cheat menu's: it must not close the tray and press the button under it)
+    opacityBack = [[IOSTouchLevelPanel alloc] initWithFrame:CGRectMake(0, 0, IOSTOUCH_OPACITY_PANEL_W,
                                                            IOSTOUCH_HUDROWS * IOSTOUCH_OPACITY_ROW_H + 2 * IOSTOUCH_OPACITY_PANEL_PAD)];
     opacityBack.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     opacityBack.layer.cornerRadius = IOSTOUCH_OPACITY_H * 0.5;
@@ -4736,7 +4750,7 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
   const int bMessage = _strCamMessage[0] && now - _tCamMessage < _fCamMessageTime;
   if (bMessage && tCamMessageShown != _tCamMessage) {
     tCamMessageShown = _tCamMessage;
-    camMessageLabel.text = [NSString stringWithUTF8String:_strCamMessage];
+    camMessageLabel.text = IOSTouch_GameString(_strCamMessage);
     CGSize sz = [camMessageLabel sizeThatFits:CGSizeMake(self.bounds.size.width - 40, 22)];
     const CGFloat w = fmin(sz.width + 24, self.bounds.size.width - 24);
     camMessageLabel.bounds = CGRectMake(0, 0, w, 22);
@@ -5209,7 +5223,7 @@ static UIFont *IOSTouch_MiddleFont(int iKind, CGFloat size)
 static double IOSTouch_MiddleTextWidth(const char *str, int iKind, double fSize, void *pUser)
 {
   (void)pUser;
-  NSString *s = [NSString stringWithUTF8String:str];
+  NSString *s = IOSTouch_GameString(str);
   return [s sizeWithAttributes:@{ NSFontAttributeName : IOSTouch_MiddleFont(iKind, fSize) }].width;
 }
 
@@ -5501,7 +5515,7 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
         const double th = deg * M_PI / 180.0, ct = cos(th), st = sin(th);
         const double Rout = R1 + (look.bPopped ? IOSTOUCH_WHEEL_POP : 0.0);
         UILabel *n = aNameLabels[i];
-        n.text = [NSString stringWithUTF8String:m->aSlots[i].strName];
+        n.text = IOSTouch_GameString(m->aSlots[i].strName);
         n.numberOfLines = 1;
         n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold];
         n.adjustsFontSizeToFitWidth = YES;
@@ -5540,8 +5554,8 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
         // (UT2004) a voice taunt's line wraps on up to three lines; a weapon's name, a word a line
         const int bVoiceLine = _pWheelList == &_voiceList;
         n.numberOfLines = bVoiceLine ? 3 : 2;
-        n.text = bVoiceLine ? [NSString stringWithUTF8String:m->aSlots[i].strName]
-                            : [[NSString stringWithUTF8String:m->aSlots[i].strName] stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
+        n.text = bVoiceLine ? IOSTouch_GameString(m->aSlots[i].strName)
+                            : [IOSTouch_GameString(m->aSlots[i].strName) stringByReplacingOccurrencesOfString:@" " withString:@"\n"];
         n.font = [UIFont systemFontOfSize:12.0 * f->k weight:UIFontWeightSemibold]; // (UT2004: 9 in the DOOM port)
         n.adjustsFontSizeToFitWidth = YES;
         n.minimumScaleFactor = 0.6;
@@ -5570,7 +5584,7 @@ static void IOSTouch_DrawWheelTheme(const IOSTouchWheelTheme *t, CGPoint c, doub
       l.hidden = j >= ct;
       if (j >= ct) continue;
       const IOSTouchMiddleLine *ln = &aLines[j];
-      l.text = [NSString stringWithUTF8String:ln->str];
+      l.text = IOSTouch_GameString(ln->str);
       l.font = IOSTouch_MiddleFont(ln->iKind, ln->fSize);
       if (ln->iKind == WLINE_TITLE) {
         float af[4];

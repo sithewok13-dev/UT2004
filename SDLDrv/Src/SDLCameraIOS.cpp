@@ -1426,17 +1426,30 @@ static void TickShots( DOUBLE Now )
 }
 
 // Once a frame (SDLTouchIOS.cpp): Play when a match is being played offline or online, no menu.
-extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play )
+extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play, INT LevelEpoch )
 {
 	static UBOOL Init = 0;
+	static INT Epoch = -1;
 	if( !Init )
 	{
 		Init = 1;
 		IOSPhotos_Init();
 	}
-	if( Player != PC )
+	if( Player != PC || LevelEpoch != Epoch )
 	{
-		// Another player controller (a new level): whatever was going on is over.
+		// A new level (SDLTouchIOS.cpp's epoch: its player controller may come back at the old
+		// one's address) or another player: whatever was going on is over. The old level's actors
+		// (its controller and Pauser, the flash's light, the posed pawns, the weapon put away) were
+		// freed with it, so they are dropped without being touched before Abort ends the rest.
+		if( LevelEpoch != Epoch )
+		{
+			PC = NULL;
+			FlashLight = NULL;
+			Posed.Empty();
+			Stowed.Empty();
+			HiddenWeapon = NULL;
+			Paused = 0;
+		}
 		if( Stage != STAGE_NONE || Burst )
 			Abort();
 		Paused = 0;
@@ -1446,6 +1459,7 @@ extern "C" void IOSCameraFrame( APlayerController* Player, UBOOL Play )
 		HiddenWeapon = NULL;
 		EyeKnown = 0;
 		PC = Player;
+		Epoch = LevelEpoch;
 	}
 	DOUBLE Now = appSeconds();
 	if( !Play )
