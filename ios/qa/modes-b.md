@@ -78,7 +78,7 @@ match and loaded the next map.
 | AS-BP2-Outback | pass | 15 objectives, both rounds, t=452, next map |
 | AS-BP2-SubRosa | bug, fixed | crashed (SIGSEGV in garbage collection) 80 s in, after a light actor was destroyed in play. Fixed in a76c072; after the fix 4 ASan runs ran all 11 objectives, both rounds, match end and next map with no ASan report |
 | AS-BP2-Thrust | pass | 5 objectives, both rounds, t=210, next map |
-| Natural play (no forcing, 10 min rounds) | ASNATURAL | |
+| Natural play (no forcing, 10 min rounds, 12 bots) | pass | all 11 maps: bots played both rounds on their own, the match ended and the next map loaded and started. Round 1 ended by attackers finishing every objective (Convoy t=502, Junkyard 492, Glacier 742 with all 13, FallenCity 658, Acatana 627, Jumpship 625, Outback 537, Thrust 634) or by the defenders holding to the time limit (MotherShip, RobotFactory, SubRosa: t=754). Match ends t=880 to 1414. No crash, no NaN. The in-play watch flagged a bot vehicle sitting still at full throttle for 10 s five times (Ion tank on Glacier, PRV on Junkyard and Outback, RV on Outback and Thrust); the matches went on, and from the server alone it can't be told whether the bot was wedged against the map, as bots sometimes are in the PC game, or the wheel physics held it. Worth watching on a device |
 | USE in the touch layer | code reading | USE always shows in Assault (also online, ce90030); inside a turret it becomes leave. Matches Trigger_ASUseAndPossess |
 | ENTER at stand-alone turrets | code reading | same rules as Onslaught above |
 
