@@ -243,10 +243,23 @@ void IOSAngle_DestroyContext(void)
 	}
 }
 
+// Set from the main thread by SDLLaunchIOS.cpp's event watch, read by the thread that presents.
+static std::atomic<int> GInBackground(0);
+
+void IOSAngle_SetInBackground(int bInBackground)
+{
+	GInBackground.store(bInBackground ? 1 : 0);
+}
+
 int IOSAngle_SwapBuffers(void)
 {
 	if (GDisplay == EGL_NO_DISPLAY || GSurface == EGL_NO_SURFACE)
 		return 0;
+	// A frame still drawn in the background (a map loading, the frame the app left in) must not
+	// present: a backgrounded app gets no drawable, and asking for one can hold the thread up to a
+	// second each time. The frame loop waits in WaitWhileInBackground before its next frame.
+	if (GInBackground.load())
+		return 1;
 	return eglSwapBuffers(GDisplay, GSurface) ? 1 : 0;
 }
 

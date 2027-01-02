@@ -23,8 +23,10 @@ struct SDL_Window;
 int IOSAngle_CreateContext(struct SDL_Window *pWindow);
 /* Context, surface, display and the Metal view, in that order. */
 void IOSAngle_DestroyContext(void);
-/* eglSwapBuffers. 1 if it presented. */
+/* eglSwapBuffers. 1 if it presented, or if it skipped the present in the background. */
 int IOSAngle_SwapBuffers(void);
+/* The app is going to or in the background (1) or back in front (0): presents are skipped meanwhile. */
+void IOSAngle_SetInBackground(int bInBackground);
 /* eglSwapInterval: 0 doesn't wait for the screen, 1 does. */
 void IOSAngle_SetSwapInterval(int interval);
 /* eglGetProcAddress, for the GL extensions' functions. */

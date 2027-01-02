@@ -117,9 +117,15 @@ static bool AudioInterrupted = false;
 static bool SDLCALL WatchApp(void*, SDL_Event* Event)
 {
     if (Event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+    {
         SDL_SetAtomicInt(&InBackground, 1);
+        IOSAngle_SetInBackground(1);
+    }
     else if (Event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+    {
         SDL_SetAtomicInt(&InBackground, 0);
+        IOSAngle_SetInBackground(0);
+    }
     else if (Event->type == SDL_EVENT_TERMINATING)
         GIsRequestingExit = 1;
     return true;
