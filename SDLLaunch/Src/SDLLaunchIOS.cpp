@@ -568,13 +568,16 @@ static bool InstallFromDocuments(const char* Root, FInstall& I)
 // archive copied into Documents is taken.
 static bool InstallContent(const char* Root, bool AutoTest)
 {
-    char StampPath[1024], ContentRoot[1024];
+    char StampPath[1024], ContentRoot[1024], PendingPath[1024];
     SDL_snprintf(StampPath, sizeof(StampPath), "%s/content.stamp", Root);
     SDL_snprintf(ContentRoot, sizeof(ContentRoot), "%s/UT2004", Root);
+    // There while an install runs: an install the app didn't live through (ended in the background,
+    // out of memory, swiped away) leaves some maps behind, which are not the whole content.
+    SDL_snprintf(PendingPath, sizeof(PendingPath), "%s/content.pending", Root);
     if (SDL_GetPathInfo(StampPath, NULL))
         return true;
     // A player who copied the folders in before the first launch.
-    if (HasMaps(ContentRoot))
+    if (HasMaps(ContentRoot) && !SDL_GetPathInfo(PendingPath, NULL))
         return SDL_SaveFile(StampPath, "Documents", 9), true;
     if (AutoTest)
     {
@@ -609,6 +612,7 @@ static bool InstallContent(const char* Root, bool AutoTest)
         I.Root = ContentRoot;
         bool Ok;
         SetupQuit = false;
+        SDL_SaveFile(PendingPath, "", 0);
         if (Choice == Reduced)
         {
             I.Src = UT_ASSETS_URL;
@@ -628,6 +632,7 @@ static bool InstallContent(const char* Root, bool AutoTest)
         {
             // Written last, so an interrupted install asks again on the next launch.
             SDL_SaveFile(StampPath, I.Src ? I.Src : "Documents", SDL_strlen(I.Src ? I.Src : "Documents"));
+            SDL_RemovePath(PendingPath);
             return true;
         }
         SDL_snprintf(Message, sizeof(Message), "%s\n\nChoose where the game content comes from.",
