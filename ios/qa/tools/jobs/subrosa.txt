@@ -1,0 +1,3 @@
+asf2-BP2-SubRosa | AS-BP2-SubRosa?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 400 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf3-BP2-SubRosa | AS-BP2-SubRosa?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 400 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=0 ModesQA.QAWatch.QAStep=12
+asn0-BP2-SubRosa | AS-BP2-SubRosa?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 400 |

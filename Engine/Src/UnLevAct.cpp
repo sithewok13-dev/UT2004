@@ -634,6 +634,59 @@ void ULevel::CleanupDestroyed( UBOOL bForce )
 	if( GIsEditor )
 		return;
 
+	// The BSP's lists of the lights permeating each leaf (Model->Lights, one NULL terminated run per
+	// leaf) and its lightmaps' light bitmaps name the lights placed in the map, as the map was built.
+	// One that isn't bStatic, such as an Emitter with a light (AS-BP2-SubRosa), can be destroyed in
+	// play: it is taken out of them here, before it is deleted, or the renderer and the next garbage
+	// collection read it freed. A bitmap keeps its place (the cached lightmaps count them), with no
+	// light; the game's renderer skips those, as it does the editor's removed ones.
+	guard(CleanupModelLights);
+	if( Model )
+	{
+		TArray<AActor*>& Lights = Model->Lights;
+		for( INT i=0; i<Lights.Num(); i++ )
+			if( Lights(i) && Lights(i)->bDeleteMe )
+			{
+				// The rest of the run moves up one, and the run ends one early (two NULLs).
+				INT j = i;
+				for( ; j+1<Lights.Num() && Lights(j+1); j++ )
+					Lights(j) = Lights(j+1);
+				Lights(j) = NULL;
+				i--;
+			}
+		for( INT i=0; i<Model->LightMaps.Num(); i++ )
+			for( INT b=0; b<Model->LightMaps(i).Bitmaps.Num(); b++ )
+			{
+				AActor*& LightActor = Model->LightMaps(i).Bitmaps(b).LightActor;
+				if( LightActor && LightActor->bDeleteMe )
+					LightActor = NULL;
+			}
+	}
+	// The static meshes' and the terrain sectors' lists of the lights that reach them, likewise: the
+	// light is taken out, as the renderer takes out a static mesh light that is gone.
+	for( INT iActor=0; iActor<Actors.Num(); iActor++ )
+	{
+		AActor* Actor = Actors(iActor);
+		if( !Actor )
+			continue;
+		if( Actor->StaticMeshInstance )
+		{
+			TArray<FStaticMeshLightInfo>& MeshLights = Actor->StaticMeshInstance->Lights;
+			for( INT i=0; i<MeshLights.Num(); i++ )
+				if( MeshLights(i).LightActor && MeshLights(i).LightActor->bDeleteMe )
+					MeshLights.Remove(i--);
+		}
+		ATerrainInfo* Terrain = Cast<ATerrainInfo>(Actor);
+		for( INT s=0; Terrain && s<Terrain->Sectors.Num(); s++ )
+		{
+			UTerrainSector* Sector = Terrain->Sectors(s);
+			for( INT i=0; Sector && i<Sector->LightInfos.Num(); i++ )
+				if( Sector->LightInfos(i).LightActor && Sector->LightInfos(i).LightActor->bDeleteMe )
+					Sector->LightInfos.Remove(i--);
+		}
+	}
+	unguard;
+
 	guard(RemoveCoronas);
 	GCoronaRender.CleanupDestroyed();
 	unguard;
