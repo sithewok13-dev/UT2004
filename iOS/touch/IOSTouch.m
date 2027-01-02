@@ -3932,6 +3932,7 @@ static void IOSTouch_ResetTouches(int bReading)
   _fStickX = _fStickY = 0.0f;
   _iRequests &= IOSTOUCH_REQ_CHEATON | IOSTOUCH_REQ_CHEATOFF | IOSTOUCH_REQ_NOCLIP | IOSTOUCH_REQ_CHEATALLOFF; // (the cheat's own still go)
   _bCheatMenuOpen = 0;
+  _uCheatRowsPicked = 0; // (with the menu: a row tapped just before isn't taken later)
   _fSaveRing = _fLoadRing = _fMenuRing = _fLookRing = 0.0f;
   _fCheatRing = 0.0f;
   _bLevelListOpen = 0; // (the cheat's list of levels closes too)
@@ -4557,7 +4558,9 @@ static CAShapeLayer *IOSTouch_MakeHoldRing(CGFloat r)
     // and FACE's choices, or the HUD's and the buttons' opacity sliders with
     // their values; laid out as the rows shown change (layoutHudPanel)
     IOSTouch_HudPrefs();
-    opacityBack = [[UIView alloc] initWithFrame:CGRectMake(0, 0, IOSTOUCH_OPACITY_PANEL_W,
+    // (a touch on its gaps or on a value label stays in the panel, as the level list's and the
+    // cheat menu's: it must not close the tray and press the button under it)
+    opacityBack = [[IOSTouchLevelPanel alloc] initWithFrame:CGRectMake(0, 0, IOSTOUCH_OPACITY_PANEL_W,
                                                            IOSTOUCH_HUDROWS * IOSTOUCH_OPACITY_ROW_H + 2 * IOSTOUCH_OPACITY_PANEL_PAD)];
     opacityBack.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     opacityBack.layer.cornerRadius = IOSTOUCH_OPACITY_H * 0.5;
