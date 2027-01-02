@@ -8,6 +8,7 @@
 #include <lzma.h>
 #pragma pack(pop)
 #include <errno.h>
+#include <poll.h>
 #include <unistd.h>
 
 // Reads a stream with or without xz compression, the first bytes stay buffered to tell the format.
@@ -29,6 +30,18 @@ struct FStreamReader
     {
         if (SetupQuit)
             return false;
+        // A stalled download would block the main thread in read() for up to half a minute, and
+        // the app must keep serving its events (going to the background, the system's watchdog).
+        for (;;)
+        {
+            struct pollfd P = { Fd, POLLIN, 0 };
+            int Ready = poll(&P, 1, 100);
+            if (Ready != 0 && !(Ready < 0 && errno == EINTR))
+                break;
+            PumpSetup();
+            if (SetupQuit)
+                return false;
+        }
         ssize_t Got;
         do
             Got = read(Fd, In + Avail, sizeof(In) - Avail);
