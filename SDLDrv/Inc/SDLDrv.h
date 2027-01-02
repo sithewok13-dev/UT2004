@@ -232,6 +232,10 @@ class USDLViewport : public UViewport
 	void TextToSpeech( const FString& Text, FLOAT Volume );
 };
 
+#if defined(__linux__) && !defined(__ANDROID__)
+// The Linux Autotest, once a frame (SDLAutoTestLinux.cpp).
+void LinuxAutoTestFrame( USDLViewport* Viewport );
+#endif
 
 #define AUTO_INITIALIZE_REGISTRANTS_SDLDRV \
 	USDLViewport::StaticClass(); \

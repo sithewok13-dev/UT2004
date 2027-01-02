@@ -613,6 +613,10 @@ void RenderStaticMesh(FDynamicActor* Owner,FLevelSceneNode* SceneNode,TList<FDyn
 						if(Element.NumPrimitives > 0)
 						{
 							INT	BaseIndex;
+							// The sorted indices, when this pass sorts: here, not in the branch below, because the draws
+							// after it read them (the render device keeps the buffer until it draws, and deferred beams
+							// copy its indices then).
+							FSortedIndexBuffer	IndexBuffer(StaticMesh,SectionIndex,FVector(0,0,0),Element.MinVertexIndex,Owner->Determinant < 0.0f);
 
 							if(Pass == 0 && !RequiresSorting)
 							{
@@ -631,7 +635,7 @@ void RenderStaticMesh(FDynamicActor* Owner,FLevelSceneNode* SceneNode,TList<FDyn
 
 								// Build a sorted index buffer.
 
-								FSortedIndexBuffer	IndexBuffer(StaticMesh,SectionIndex,Owner->WorldToLocal.TransformFVector(SceneNode->ViewOrigin),Element.MinVertexIndex,Owner->Determinant < 0.0f);
+								IndexBuffer.ViewOrigin = Owner->WorldToLocal.TransformFVector(SceneNode->ViewOrigin);
 								BaseIndex = RI->SetDynamicIndexBuffer(&IndexBuffer,0);
 							}
 							else

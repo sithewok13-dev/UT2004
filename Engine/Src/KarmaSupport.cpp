@@ -118,48 +118,6 @@ void KActorContactGen(AActor* actor, UBOOL gen)
 #define AGGREGATE_ARRAY_SIZE 800 // 128
 #define ATOMIC_ARRAY_SIZE 1024
 
-static McdBatchContext* KBatchContextCreate(McdFramework *frame)
-{
-	guard(KBatchContextCreate);
-
-    int i;
-
-    McdBatchContext *context;
-    
-    context = (McdBatchContext *)MeMemoryAPI.create(sizeof(McdBatchContext));
-    context->frame = frame;
-    context->typeCount = context->frame->geometryRegisteredCountMax;
-
-    context->tmArray = (MeMatrix4 *)
-        MeMemoryAPI.createAligned(sizeof(MeMatrix4)*TM_STACK_SIZE,MeALIGNTO);
-    context->tmTrack = (MeMatrix4Ptr **)
-        MeMemoryAPI.create(sizeof(MeMatrix4Ptr *)*TM_STACK_SIZE);
-    context->tmMaxCount = TM_STACK_SIZE;
-
-    context->table = (McdBatchEntry **)MeMemoryAPI.create(sizeof(McdBatchEntry *) * 
-        context->typeCount * context->typeCount); 
-
-    context->entryArray = (McdBatchEntry *)MeMemoryAPI.create(sizeof(McdBatchEntry) * MAX_ENTRY_COUNT);
-    context->maxEntryCount = MAX_ENTRY_COUNT;
-
-    context->pairData = (McdBatchPairData *)MeMemoryAPI.create(sizeof(McdBatchPairData) * MAX_PAIR_COUNT);
-    context->pairDataMaxCount = MAX_PAIR_COUNT;
-
-    context->pools = (McdBatchContactPool *)MeMemoryAPI.create((AGGREGATE_ARRAY_COUNT+1)*sizeof(McdBatchContactPool));
-    context->poolMaxCount = AGGREGATE_ARRAY_COUNT+1;
-    context->pools[0].contacts = (McdContact *)MeMemoryAPI.create(ATOMIC_ARRAY_SIZE * sizeof(McdContact));
-    context->pools[0].contactMaxCount = ATOMIC_ARRAY_SIZE;
-
-    for(i=1;i<=AGGREGATE_ARRAY_COUNT;i++)
-    {
-        context->pools[i].contacts = (McdContact *)MeMemoryAPI.create(AGGREGATE_ARRAY_SIZE * sizeof(McdContact));
-        context->pools[i].contactMaxCount = AGGREGATE_ARRAY_SIZE;
-    }
-    return context;
-
-	unguard;
-}
-
 static MstBridgeID KBridgeCreate(McdFrameworkID frame, const unsigned int maxMaterials)
 {
 	guard(KBridgeCreate);
@@ -198,7 +156,10 @@ static MstBridgeID KBridgeCreate(McdFrameworkID frame, const unsigned int maxMat
 
     /* Allocate ModelPair buffer. */
     b->pairs = McdModelPairContainerCreate(50);
-    b->context = KBatchContextCreate(frame);
+    // The toolkit on Bullet (metoolkit-karma) keeps only where an interrupted batch resumes, and
+    // McdBatchContextReset zeroes the whole context: Karma's own batch buffers (about 1 MB) were
+    // dropped by the first reset and never freed.
+    b->context = McdBatchContextCreate(frame);
 
     /* Allocate McdContact buffer. */
     b->contactsMaxCount = 50;
@@ -1481,6 +1442,9 @@ void MEAPI KTermLevelKarma(ULevel* level)
     /* Then remove bridge/space/world. */
     if(level->KBridge)   
     {
+        // MstBridgeDestroy leaves the batch context (KBridgeCreate's) behind.
+        McdBatchContextDestroy(level->KBridge->context);
+        level->KBridge->context = NULL;
         MstBridgeDestroy(level->KBridge);
         level->KBridge = NULL;
     }

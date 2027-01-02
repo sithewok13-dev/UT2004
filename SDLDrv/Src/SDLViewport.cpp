@@ -1438,6 +1438,8 @@ void USDLViewport::UpdateInput( UBOOL Reset, FLOAT DeltaSeconds )
 	UpdateTextInput( InMenu );
 #if __IOS__
 	IOSTouchFrame( InMenu );
+#elif defined(__linux__) && !defined(__ANDROID__)
+	LinuxAutoTestFrame( this );
 #endif
 
 	// Mouse movement management.

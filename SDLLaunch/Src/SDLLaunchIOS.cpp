@@ -13,6 +13,8 @@
 #include <GLES3/gl3.h>
 #include <curl/curl.h>
 #include <openssl/evp.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 #pragma pack(pop)
 #include <errno.h>
 #include <execinfo.h>
@@ -90,6 +92,8 @@ void InitSplash(const TCHAR *filename)
 -----------------------------------------------------------------------------*/
 
 static SDL_AtomicInt InBackground;
+// Set by iOS's memory warning, taken at the start of the next frame.
+static SDL_AtomicInt LowMemory;
 
 // iOS/touch/IOSAudioSession.m
 extern "C" void IOSAudio_PlayWhenSilent(void);
@@ -134,6 +138,8 @@ static bool SDLCALL WatchApp(void*, SDL_Event* Event)
     }
     else if (Event->type == SDL_EVENT_TERMINATING)
         GIsRequestingExit = 1;
+    else if (Event->type == SDL_EVENT_LOW_MEMORY)
+        SDL_SetAtomicInt(&LowMemory, 1);
     return true;
 }
 
@@ -208,6 +214,35 @@ static void StartWatchdog()
 	Background.
 -----------------------------------------------------------------------------*/
 
+// What iOS counts against the app's memory limit (the footprint jetsam ends apps for), in MB; -1 if unknown.
+static int FootprintMB()
+{
+    task_vm_info_data_t Info;
+    mach_msg_type_number_t Count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&Info, &Count) != KERN_SUCCESS)
+        return -1;
+    return (int)(Info.phys_footprint >> 20);
+}
+
+// iOS's memory warning: the objects no longer referenced (a level's leftovers, destroyed actors)
+// freed now rather than at the next map change. Between frames, where the engine can collect.
+static void OnLowMemory()
+{
+    static Uint32 Last = 0;
+    Uint32 Now = (Uint32)SDL_GetTicks();
+    int Before = FootprintMB();
+    // A warning often comes in a burst; one collection in 10 s is enough.
+    if (Last && Now - Last < 10000)
+    {
+        debugf(TEXT("iOS: memory warning, footprint %i MB, %i MB left"), Before, (int)(os_proc_available_memory() >> 20));
+        return;
+    }
+    Last = Now;
+    UObject::CollectGarbage(RF_Native);
+    debugf(TEXT("iOS: memory warning, footprint %i MB, %i MB after a garbage collection, %i MB left"), Before, FootprintMB(),
+        (int)(os_proc_available_memory() >> 20));
+}
+
 void WaitWhileInBackground()
 {
     // Called at the start of every frame.
@@ -224,7 +259,8 @@ void WaitWhileInBackground()
         PeriodStart = Now;
     else if (Now - PeriodStart >= 5000)
     {
-        debugf(TEXT("iOS: %u frames in %u ms, slowest %u ms"), Frames, Now - PeriodStart, Slowest);
+        debugf(TEXT("iOS: %u frames in %u ms, slowest %u ms, footprint %i MB, %i MB left"), Frames, Now - PeriodStart, Slowest,
+            FootprintMB(), (int)(os_proc_available_memory() >> 20));
         PeriodStart = Now;
         Slowest = Frames = 0;
     }
@@ -241,6 +277,11 @@ void WaitWhileInBackground()
             IOSAudio_PlayWhenSilent();
         if (Device)
             AudioInterrupted ? Pause(Device) : Resume(Device);
+    }
+    if (SDL_GetAtomicInt(&LowMemory))
+    {
+        SDL_SetAtomicInt(&LowMemory, 0);
+        OnLowMemory();
     }
     if (!SDL_GetAtomicInt(&InBackground))
         return;

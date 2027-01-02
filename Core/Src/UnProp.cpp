@@ -1406,9 +1406,12 @@ const TCHAR* UNameProperty::ImportText( const TCHAR* Buffer, BYTE* Data, INT Por
 
 #if PLATFORM_64BITS && (defined __GNUC__)
     // Works around gcc on 64-bit Linux corrupting memory in ReadToken unless the input is copied first.
-    TCHAR x[1024];
-    appStrcpy(x, Buffer);
-	Buffer = ReadToken( x, Temp, ARRAY_COUNT(Temp) );
+	// The copy is bounded (the buffer is the rest of a whole struct or ini line), and the position
+	// ReadToken returns is taken back into the caller's buffer: x is gone once this returns.
+	TCHAR x[1024];
+	appStrncpy( x, Buffer, ARRAY_COUNT(x) );
+	const TCHAR* End = ReadToken( x, Temp, ARRAY_COUNT(Temp) );
+	Buffer = End ? Buffer + (End - x) : NULL;
 #else
 	Buffer = ReadToken( Buffer, Temp, ARRAY_COUNT(Temp) );
 #endif

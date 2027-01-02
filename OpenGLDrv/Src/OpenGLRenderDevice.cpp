@@ -114,6 +114,12 @@ UBOOL UOpenGLRenderDevice::Exec(const TCHAR* Cmd,FOutputDevice& Ar)
 		DetectOptions();
 		return 1;
 	}
+	if( ParseCommand(&Cmd,TEXT("GLSTATS")) )
+	{
+		// What the device holds, for memory work (ios/qa/tools).
+		Ar.Logf(TEXT("GLSTATS resources=%i programs=%i samplers=%i"),Resources.Num(),Programs.Num(),Samplers.Num());
+		return 1;
+	}
 	return 0;
 }
 
