@@ -112,10 +112,10 @@ DXT on the GPU. Without it, the same maps measure 1.2 to 1.4 GB after GC (no-bot
   One lever, if the phone has no BC: this port always uploads the top mip (`UTexture::DefaultLOD` is
   hard-wired to the highest detail; `NormalLOD - 4`, clamped). An experiment (not committed) started
   one mip lower for everything but the interface textures. It **halved** the memory on the
-  DXT-less path: AS-BP2-Jumpship 1252 → 609 MB, peak 1751 → 766 MB, DM-Rankin 791 → 410 MB. It's a
+  DXT-less path: AS-BP2-Jumpship 1334 → 608 MB, peak 1751 → 766 MB, DM-Rankin 791 → 410 MB. It's a
   quality trade-off for the owner to decide, perhaps only when BC is missing, or on devices with
   less RAM. The patch: in `DefaultLOD`, after `LOD = NormalLOD - 4;`, add
-  `if( LODSet != LODSET_Interface ) LOD += 5;` (the clamp makes +5 the first value that drops a mip).
+  `if( LODSet != LODSET_Interface ) LOD += 5;`. That is the value tested. +1 changed almost nothing (4 to 6%), because the result is clamped to the texture's MinLOD. Check the picture on a phone before picking the value.
 - **Garbage is collected only at a map change.** UE2 runs no collection during a match, so what dies
   in a match waits for the next map change: destroyed actors' objects, the unique name each spawned
   actor gets (DM-Deck17 with 12 bots: about 600 new names a game minute, freed by the collection), and level
