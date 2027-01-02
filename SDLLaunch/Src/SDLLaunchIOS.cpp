@@ -94,6 +94,8 @@ static SDL_AtomicInt InBackground;
 // iOS/touch/IOSAudioSession.m
 extern "C" void IOSAudio_PlayWhenSilent(void);
 extern "C" int IOSAudio_Interrupted(void);
+// iOS/touch/IOSTouch.m
+extern "C" void IOSTouch_Hide(void);
 
 // OpenAL Soft's device pause, NULL without a device or the extension.
 static ALCdevice* AudioDevice(LPALCDEVICEPAUSESOFT& Pause, LPALCDEVICERESUMESOFT& Resume)
@@ -120,6 +122,10 @@ static bool SDLCALL WatchApp(void*, SDL_Event* Event)
     {
         SDL_SetAtomicInt(&InBackground, 1);
         IOSAngle_SetInBackground(1);
+        // Every control lets go (FIRE, the stick, an open weapon wheel): UIKit doesn't always cancel
+        // a touch that Control Center, a call or a system gesture took. The next frame in front
+        // shows the overlay again.
+        IOSTouch_Hide();
     }
     else if (Event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
