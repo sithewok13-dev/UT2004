@@ -1,0 +1,14 @@
+# Onslaught: every stock map, vehicle test, red pushed to the blue core, then the next map.
+ons-Adara | ONS-Adara?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-ArcticStronghold | ONS-ArcticStronghold?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Crossfire | ONS-Crossfire?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Dawn | ONS-Dawn?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Dria | ONS-Dria?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-FrostBite | ONS-FrostBite?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-IslandHop | ONS-IslandHop?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Primeval | ONS-Primeval?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-RedPlanet | ONS-RedPlanet?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Severance | ONS-Severance?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Torlan | ONS-Torlan?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Tricky | ONS-Tricky?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons-Urban | ONS-Urban?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
