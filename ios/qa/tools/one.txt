@@ -1,0 +1,9 @@
+wait 5
+mem menu
+cmd open DM-Rankin?Game=XGame.xDeathMatch?NumBots=4
+waitmap DM-Rankin
+wait 10
+mem DM-Rankin
+gc
+mem DM-Rankin-gc
+quit
