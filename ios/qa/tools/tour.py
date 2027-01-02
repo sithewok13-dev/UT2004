@@ -6,28 +6,34 @@ watcher, the job's settings) and port, logs to build/linux64/qa/<job>.log, and i
 once its match has ended and the next map has started (or at its time limit). The "QA:"
 lines and script warnings of every job go to build/linux64/qa/summary.txt.
 
-  tour.py <job file> [parallel jobs]
+  tour.py <job file> [parallel jobs] [first port, default 7800]
 
 A job file line:  name | URL | timeout seconds | Section.Key=Value ...   (# starts a comment)
 Needs build/linux64 built, the content linked next to System, and tools/make.sh run."""
 import os, subprocess, sys, time, re, threading
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-SYS = os.path.join(ROOT, 'build', 'linux64', 'System')
-QA = os.path.join(ROOT, 'build', 'linux64', 'qa')
+# QA_BUILD=linux64-asan runs the AddressSanitizer build; its reports go to qa/<job>.asan.*
+BUILD = os.environ.get('QA_BUILD', 'linux64')
+SYS = os.path.join(ROOT, 'build', BUILD, 'System')
+QA = os.path.join(ROOT, 'build', BUILD, 'qa')
 MKINI = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkini.py')
 
 def run_job(idx, name, url, limit, sets, out):
-    port = 7800 + idx * 10
+    port = out['port'] + idx * 10
     ini = os.path.join(SYS, f'QA-{name}.ini')
     log = os.path.join(QA, f'{name}.log')
     subprocess.run([sys.executable, MKINI, os.path.join(SYS, 'UT2004.ini'), ini,
                     f'URL.Port={port}'] + sets, check=True)
     if os.path.exists(log):
         os.remove(log)
+    env = dict(os.environ)
+    if 'asan' in BUILD:
+        env['ASAN_OPTIONS'] = ('detect_leaks=0:alloc_dealloc_mismatch=0:halt_on_error=1:'
+                               f'log_path=../qa/{name}.asan')
     start = time.time()
     p = subprocess.Popen(['./ucc-bin', 'server', url, f'-ini={os.path.basename(ini)}',
-                          f'-log=../qa/{name}.log', '-nohomedir'], cwd=SYS,
+                          f'-log=../qa/{name}.log', '-nohomedir'], cwd=SYS, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     reason = 'timeout'
     second_at = None
@@ -64,6 +70,11 @@ def run_job(idx, name, url, limit, sets, out):
         seen[key] = seen.get(key, 0) + 1
         if seen[key] == 1:
             keep.append(key if 'QA:' not in l else l)
+    for a in sorted(os.listdir(QA)):
+        if a.startswith(f'{name}.asan'):
+            for l in open(os.path.join(QA, a), errors='replace'):
+                if 'ERROR: AddressSanitizer' in l or re.match(r'\s+#[0-9] ', l):
+                    keep.append('ASAN ' + l.strip())
     with out['lock']:
         out['f'].write(f'=== {name} {url} end={reason} secs={int(time.time()-start)}\n')
         for l in keep:
@@ -85,7 +96,8 @@ def main():
     par = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     os.makedirs(QA, exist_ok=True)
     summary = os.path.join(QA, os.path.splitext(os.path.basename(sys.argv[1]))[0] + '-summary.txt')
-    out = {'f': open(summary, 'w'), 'lock': threading.Lock()}
+    out = {'f': open(summary, 'w'), 'lock': threading.Lock(),
+           'port': int(sys.argv[3]) if len(sys.argv) > 3 else 7800}
     sem = threading.Semaphore(par)
     threads = []
     for i, j in enumerate(jobs):

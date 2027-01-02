@@ -1,0 +1,15 @@
+# Invasion: the stock map list. Monsters are killed every 10 s so each wave runs its full length and the next starts;
+# two maps run all 16 waves, the others four waves each so every wave is seen on several maps. One natural run (bots alone).
+inv-Rrajigar | DM-Rrajigar?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=0 SkaarjPack.Invasion.FinalWave=15
+inv-Rankin | DM-Rankin?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=4 SkaarjPack.Invasion.FinalWave=7
+inv-Corrugation | DM-Corrugation?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=8 SkaarjPack.Invasion.FinalWave=11
+inv-DE-Grendelkeep | DM-DE-Grendelkeep?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=12 SkaarjPack.Invasion.FinalWave=15
+inv-DE-Ironic | DM-DE-Ironic?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=0 SkaarjPack.Invasion.FinalWave=3
+inv-DE-Osiris2 | DM-DE-Osiris2?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=4 SkaarjPack.Invasion.FinalWave=7
+inv-Gestalt | DM-Gestalt?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=8 SkaarjPack.Invasion.FinalWave=11
+inv-IronDeity | DM-IronDeity?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=12 SkaarjPack.Invasion.FinalWave=15
+inv-Metallurgy | DM-Metallurgy?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=0 SkaarjPack.Invasion.FinalWave=3
+inv-Deck17 | DM-Deck17?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=4 SkaarjPack.Invasion.FinalWave=7
+inv-Antalus | DM-Antalus?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=0 SkaarjPack.Invasion.FinalWave=15
+inv-Asbestos | DM-Asbestos?Game=SkaarjPack.Invasion?MinPlayers=6 | 3300 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAStep=10 SkaarjPack.Invasion.InitialWave=12 SkaarjPack.Invasion.FinalWave=15
+invn-Rankin | DM-Rankin?Game=SkaarjPack.Invasion?MinPlayers=8 | 2400 |

@@ -1,0 +1,12 @@
+# Assault, natural: bots play both rounds on their own (10 minute rounds), then the next map.
+asn-Convoy | AS-Convoy?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-FallenCity | AS-FallenCity?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-Glacier | AS-Glacier?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-Junkyard | AS-Junkyard?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-MotherShip | AS-MotherShip?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-RobotFactory | AS-RobotFactory?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-BP2-Acatana | AS-BP2-Acatana?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-BP2-Jumpship | AS-BP2-Jumpship?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-BP2-Outback | AS-BP2-Outback?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-BP2-SubRosa | AS-BP2-SubRosa?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |
+asn-BP2-Thrust | AS-BP2-Thrust?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1800 |

@@ -1,0 +1,12 @@
+# Assault, forced: each objective disabled in order by the game's own DisableNextObjective, vehicles and turrets tested, both rounds, then the next map.
+asf-Convoy | AS-Convoy?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-FallenCity | AS-FallenCity?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-Glacier | AS-Glacier?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-Junkyard | AS-Junkyard?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-MotherShip | AS-MotherShip?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-RobotFactory | AS-RobotFactory?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-BP2-Acatana | AS-BP2-Acatana?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-BP2-Jumpship | AS-BP2-Jumpship?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-BP2-Outback | AS-BP2-Outback?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-BP2-SubRosa | AS-BP2-SubRosa?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12
+asf-BP2-Thrust | AS-BP2-Thrust?Game=UT2k4Assault.ASGameInfo?MinPlayers=12 | 1500 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=12

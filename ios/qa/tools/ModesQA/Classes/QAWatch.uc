@@ -28,6 +28,10 @@ var Vehicle TestV;
 var Pawn TestP, SeatP;
 var bool bSpawnedV, bVehDone, bVehListed;
 var int VPass, VFail;
+var float LastStuckCheck;
+var array<Vehicle> StuckV;
+var array<vector> StuckPos;
+var array<byte> StuckDriven, StuckLogged;
 
 function PostBeginPlay()
 {
@@ -161,6 +165,12 @@ function Timer()
 			}
 	}
 
+	if ( Level.TimeSeconds - LastStuckCheck > 10 )
+	{
+		LastStuckCheck = Level.TimeSeconds;
+		StuckWatch();
+	}
+
 	if ( Level.Game.bGameEnded && !bEndLogged )
 	{
 		bEndLogged = true;
@@ -173,11 +183,54 @@ function Timer()
 	if ( QAVeh != 0 && !bVehDone && Level.TimeSeconds - InProgressTime > QAVehDelay )
 		VehicleStep();
 
-	if ( QAForce != 0 && (bVehDone || QAVeh == 0) && Level.TimeSeconds - LastStep > QAStep )
+	if ( QAForce != 0 && (bVehDone || QAVeh == 0) )
 	{
-		LastStep = Level.TimeSeconds;
-		ForceStep();
+		if ( Level.TimeSeconds - LastStep > QAStep )
+		{
+			LastStep = Level.TimeSeconds;
+			ForceStep(true);
+		}
+		else if ( ONSOnslaughtGame(Level.Game) != None )
+			ForceStep(false);
 	}
+}
+
+// Vehicles bots drive (not the one under test) that have been on the throttle for ten seconds
+// and not moved: logged once each, with where they are.
+function StuckWatch()
+{
+	local Vehicle V;
+	local int i;
+	local bool bFound;
+
+	foreach DynamicActors( class'Vehicle', V )
+	{
+		if ( V == TestV || V.Driver == None || V.Physics != PHYS_Karma || Bot(V.Controller) == None )
+			continue;
+		bFound = false;
+		for ( i=0; i<StuckV.Length; i++ )
+			if ( StuckV[i] == V )
+			{
+				bFound = true;
+				if ( StuckDriven[i] != 0 && Abs(V.Throttle) > 0.3 && VSize(V.Location - StuckPos[i]) < 30 && StuckLogged[i] == 0 )
+				{
+					StuckLogged[i] = 1;
+					log("QA: STUCK?"@V.Class.Name@V.Name@"at"@V.Location@"throttle="$V.Throttle@"steering="$V.Steering@"speed="$VSize(V.Velocity));
+				}
+				StuckPos[i] = V.Location;
+				StuckDriven[i] = 1;
+			}
+		if ( !bFound )
+		{
+			StuckV[StuckV.Length] = V;
+			StuckPos[StuckPos.Length] = V.Location;
+			StuckDriven[StuckDriven.Length] = 1;
+			StuckLogged[StuckLogged.Length] = 0;
+		}
+	}
+	for ( i=0; i<StuckV.Length; i++ )
+		if ( StuckV[i] == None || StuckV[i].Driver == None )
+			StuckDriven[i] = 0;
 }
 
 function WatchInvasion()
@@ -207,8 +260,8 @@ function WatchInvasion()
 	}
 }
 
-// One push towards the end of the match.
-function ForceStep()
+// One push towards the end of the match (Onslaught: touches every half second, damage each step).
+function ForceStep( bool bStep )
 {
 	local Monster M;
 	local Pawn P;
@@ -230,33 +283,62 @@ function ForceStep()
 		return;
 	}
 	G = ONSOnslaughtGame(Level.Game);
-	if ( G != None )
+	if ( G == None )
+		return;
+	// Red attacks: a neutral node red is linked to gets a red bot put on it, which starts its
+	// construction as touching it does in play; what blue holds that red is linked to is damaged.
+	for ( i=0; i<G.PowerCores.Length; i++ )
 	{
-		// Red attacks: damage what red is linked to; a neutral node red is linked to gets a red
-		// bot put on it, which starts its construction as touching it does in play.
-		P = TeamPawn(0);
-		if ( P == None )
-			return;
-		for ( i=0; i<G.PowerCores.Length; i++ )
+		PC = G.PowerCores[i];
+		if ( PC == None || !PC.PoweredBy(0) )
+			continue;
+		if ( PC.CoreStage == 4 && ONSPowerNode(PC) != None )
 		{
-			PC = G.PowerCores[i];
-			if ( PC == None || !PC.PoweredBy(0) )
-				continue;
-			if ( PC.DefenderTeamIndex == 1 && (PC.CoreStage == 0 || PC.CoreStage == 2) )
-			{
-				log("QA: FORCE damage"@PC.Name@"stage="$PC.CoreStage@"health="$PC.Health);
-				PC.TakeDamage( 2500, P, PC.Location, vect(0,0,0), class'DamTypeONSChainGun' );
-				return;
-			}
-			if ( PC.CoreStage == 4 && ONSPowerNode(PC) != None )
+			P = NearestPawn(0, PC.Location);
+			if ( P != None && VSize(P.Location - PC.Location) > 300 )
 			{
 				log("QA: FORCE touch"@PC.Name);
+				ClearDefenders( PC, P );
 				if ( !P.SetLocation( PC.Location + vect(0,0,120) ) )
 					P.SetLocation( PC.Location + vect(0,0,220) );
-				return;
 			}
 		}
+		else if ( bStep && PC.DefenderTeamIndex == 1 && (PC.CoreStage == 0 || PC.CoreStage == 2 || PC.CoreStage == 5) )
+		{
+			P = NearestPawn(0, PC.Location);
+			if ( P == None )
+				return;
+			log("QA: FORCE damage"@PC.Name@"stage="$PC.CoreStage@"health="$PC.Health);
+			ClearDefenders( PC, P );
+			PC.TakeDamage( 2500, P, PC.Location, vect(0,0,0), class'DamTypeONSChainGun' );
+			return;
+		}
 	}
+}
+
+// Blue players on foot camping a node red goes for are killed by the red bot, as a fight would.
+function ClearDefenders( Actor Target, Pawn Killer )
+{
+	local Controller C;
+
+	for ( C=Level.ControllerList; C!=None; C=C.NextController )
+		if ( C.Pawn != None && Vehicle(C.Pawn) == None && C.Pawn.Health > 0 && C.GetTeamNum() == 1
+			&& VSize(C.Pawn.Location - Target.Location) < 1500 )
+			C.Pawn.TakeDamage( 1000, Killer, C.Pawn.Location, vect(0,0,0), class'DamTypeONSChainGun' );
+}
+
+function Pawn NearestPawn( int Team, vector Spot )
+{
+	local Controller C;
+	local Pawn Best;
+
+	for ( C=Level.ControllerList; C!=None; C=C.NextController )
+		if ( Bot(C) != None && C.Pawn != None && Vehicle(C.Pawn) == None && C.Pawn.Health > 0
+			&& C.PlayerReplicationInfo != None && C.PlayerReplicationInfo.Team != None
+			&& C.PlayerReplicationInfo.Team.TeamIndex == Team
+			&& (Best == None || VSize(C.Pawn.Location - Spot) < VSize(Best.Location - Spot)) )
+			Best = C.Pawn;
+	return Best;
 }
 
 // Onslaught: the link setups the map has, the one in use, and that the cores are linked.
@@ -483,6 +565,7 @@ function VehicleStep()
 	local string Info;
 	local float Dist;
 	local Pawn P;
+	local bool bRet;
 
 	if ( !bVehListed )
 		ListVehicles();
@@ -521,6 +604,11 @@ function VehicleStep()
 				VFinish("skip (gone or taken)");
 				return;
 			}
+			if ( TestV.bNonHumanControl )
+			{
+				VFinish("skip (AI only, bNonHumanControl)");
+				return;
+			}
 		}
 		VPhase = 1;
 		VPhaseTime = Level.TimeSeconds;
@@ -545,8 +633,10 @@ function VehicleStep()
 		PutNear( P, TestV );
 		if ( TestV.FindEntryVehicle(P) == None )
 			log("QA: VEH"@VName()@"note: not at the entry spot (bot route rule)");
-		if ( !TestV.TryToDrive(P) || TestV.Driver != P )
+		bRet = TestV.TryToDrive(P);
+		if ( !bRet || TestV.Driver != P )
 		{
+			log("QA: VEH"@VName()@"TryToDrive returned"@bRet@"driver="$TestV.Driver@"controller="$TestV.Controller@"pawn's vehicle="$P.DrivenVehicle);
 			// ONS vehicles upside down get flipped by the first USE.
 			if ( TestV.NeedsFlip() )
 			{
@@ -558,6 +648,16 @@ function VehicleStep()
 			return;
 		}
 		TestP = P;
+		// The bot's own AI steers the vehicle it drives (AVehicle::moveToward / rotateToward set the
+		// throttle), so it is parked: no state code, no goals, looking straight ahead.
+		if ( AIController(TestV.Controller) != None )
+		{
+			TestV.Controller.GotoState('');
+			TestV.Controller.MoveTarget = None;
+			TestV.Controller.RouteGoal = None;
+			TestV.Controller.Focus = None;
+			TestV.Controller.FocalPoint = TestV.Location + 100000 * vector(TestV.Rotation);
+		}
 		VStart = TestV.Location;
 		VStartZ = TestV.Location.Z;
 		VMaxZ = VStartZ;
@@ -667,6 +767,8 @@ function Tick( float DeltaTime )
 		TestV.Throttle = 1.0;
 		TestV.Steering = 0.3;
 		TestV.Rise = 1.0;
+		// The parked bot's native rotateToward zeroes Throttle unless the vehicle counts as moving.
+		TestV.VehicleMovingTime = Level.TimeSeconds + 1;
 	}
 }
 

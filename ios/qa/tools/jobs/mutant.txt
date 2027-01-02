@@ -1,0 +1,14 @@
+# Mutant: the stock map list, first to 15 points or 5 minutes, then the next map.
+mut-Rrajigar | DM-Rrajigar?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Rankin | DM-Rankin?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Corrugation | DM-Corrugation?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-DE-Grendelkeep | DM-DE-Grendelkeep?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-DE-Ironic | DM-DE-Ironic?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-DE-Osiris2 | DM-DE-Osiris2?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Gestalt | DM-Gestalt?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-IronDeity | DM-IronDeity?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Metallurgy | DM-Metallurgy?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Deck17 | DM-Deck17?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Antalus | DM-Antalus?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Asbestos | DM-Asbestos?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |
+mut-Curse4 | DM-Curse4?Game=BonusPack.xMutantGame?MinPlayers=8?GoalScore=15?TimeLimit=5 | 900 |

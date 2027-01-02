@@ -1,0 +1,2 @@
+ons2-ArcticStronghold | ONS-ArcticStronghold?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+ons2-Dria | ONS-Dria?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5

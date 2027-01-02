@@ -1,0 +1,5 @@
+# Vehicle rerun after the watcher's throttle fix: the maps where a vehicle read as stuck.
+onsv-Dria | ONS-Dria?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+onsv-Severance | ONS-Severance?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+onsv-Tricky | ONS-Tricky?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
+onsv-Urban | ONS-Urban?Game=Onslaught.ONSOnslaughtGame?MinPlayers=12?GoalScore=1 | 1200 | ModesQA.QAWatch.QAForce=1 ModesQA.QAWatch.QAVeh=1 ModesQA.QAWatch.QAStep=5
