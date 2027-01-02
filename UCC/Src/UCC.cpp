@@ -291,6 +291,9 @@ int main( int argc, char* argv[] )
 					GIsEditor = Default->IsEditor;
 					GLazyLoad = Default->LazyLoad;
 					UCommandlet* Commandlet = ConstructObject<UCommandlet>( Class );
+					// Nothing else references the commandlet, so a garbage collection during its run
+					// (the server collects on every map change) would free it before we read it below.
+					Commandlet->AddToRoot();
 					Commandlet->InitExecution();
 					Commandlet->ParseParms( appCmdLine() );
 					Commandlet->Main( appCmdLine() );
